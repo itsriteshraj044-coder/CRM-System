@@ -1,0 +1,10 @@
+.env
+/.tools/
+/storage/logs/*
+/storage/sessions/*
+/storage/cache/*
+/storage/uploads/*
+/storage/exports/*
+!/storage/**/.gitkeep
+!/storage/.htaccess
+/public/uploads/

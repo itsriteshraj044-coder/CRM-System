@@ -1,0 +1,68 @@
+<?php
+/**
+ * CLI tool.  php bin/console <command>
+ *   key:generate              print a new APP_KEY
+ *   migrate                   run pending migrations (+ permission sync)
+ *   seed                      seed plans, industry templates, platform defaults
+ *   admin:create <email> <name>   create a super admin (password prompted or via CRM_ADMIN_PASSWORD env)
+ *   cron                      run scheduled jobs once (same as cron/cron.php)
+ *   status                    show migration status
+ */
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    exit("CLI only\n");
+}
+require dirname(__DIR__) . '/bootstrap/app.php';
+
+use App\Core\DB;
+use App\Core\Migrator;
+use App\Core\Seeder;
+
+$cmd = $argv[1] ?? 'help';
+try {
+    switch ($cmd) {
+        case 'key:generate':
+            echo App\Core\Crypto::generateKey(), "\n";
+            break;
+        case 'migrate':
+            $done = Migrator::run(fn ($m) => print("  $m\n"));
+            echo $done ? 'Applied ' . count($done) . " migration(s).\n" : "Nothing to migrate.\n";
+            break;
+        case 'seed':
+            Seeder::all();
+            echo "Seeded plans, templates and defaults.\n";
+            break;
+        case 'status':
+            foreach (glob(BASE_PATH . '/database/migrations/*') as $f) {
+                $ok = DB::value('SELECT COUNT(*) FROM migrations WHERE migration = ?', [basename($f)]);
+                echo ($ok ? '[x] ' : '[ ] '), basename($f), "\n";
+            }
+            break;
+        case 'admin:create':
+            $email = strtolower($argv[2] ?? '');
+            $name = $argv[3] ?? 'Super Admin';
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                exit("Usage: php bin/console admin:create email@example.com \"Full Name\"\n");
+            }
+            $pw = getenv('CRM_ADMIN_PASSWORD') ?: '';
+            if ($pw === '') {
+                echo 'Password: ';
+                $pw = trim((string) fgets(STDIN));
+            }
+            if (strlen($pw) < 8) {
+                exit("Password must be at least 8 characters.\n");
+            }
+            DB::upsert('super_admins', ['name' => $name, 'email' => $email, 'password' => password_hash($pw, PASSWORD_DEFAULT), 'status' => 'active', 'created_at' => DB::now(), 'updated_at' => DB::now()], ['name', 'password', 'status', 'updated_at']);
+            echo "Super admin $email saved.\n";
+            break;
+        case 'cron':
+            require BASE_PATH . '/cron/cron.php';
+            break;
+        default:
+            echo "Commands: key:generate | migrate | seed | status | admin:create <email> <name> | cron\n";
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Error: ' . $e->getMessage() . "\n");
+    exit(1);
+}

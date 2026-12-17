@@ -1,0 +1,132 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Controllers;
+
+use App\Core\Config;
+use App\Core\Crypto;
+use App\Core\DB;
+use App\Core\Env;
+use App\Core\HttpException;
+use App\Core\Migrator;
+use App\Core\Request;
+use App\Core\Response;
+use App\Core\Seeder;
+use App\Core\Validator;
+
+/**
+ * One-time web installer for shared hosting (no SSH needed):
+ * checks requirements, tests the hosting MySQL database, writes .env, runs migrations,
+ * seeds reference data and creates the first super admin. Locked once APP_INSTALLED=true.
+ */
+final class InstallController extends Controller
+{
+    protected string $layout = 'layouts/auth';
+
+    private function guard(): void
+    {
+        if (Config::get('app.installed')) {
+            throw new HttpException(404, 'Already installed.');
+        }
+    }
+
+    public static function requirements(): array
+    {
+        return [
+            'PHP 8.2 or newer' => version_compare(PHP_VERSION, '8.2.0', '>='),
+            'PDO MySQL extension' => extension_loaded('pdo_mysql'),
+            'OpenSSL extension (token encryption)' => extension_loaded('openssl'),
+            'cURL extension (Meta / WhatsApp APIs)' => extension_loaded('curl'),
+            'mbstring extension' => extension_loaded('mbstring'),
+            'JSON extension' => function_exists('json_encode'),
+            'fileinfo extension (secure uploads)' => extension_loaded('fileinfo'),
+            'storage/ writable' => is_writable(BASE_PATH . '/storage'),
+            'Project root writable (.env)' => is_writable(BASE_PATH) || is_writable(BASE_PATH . '/.env'),
+        ];
+    }
+
+    public function show(Request $request): Response
+    {
+        $this->guard();
+        $scheme = $request->isSecure() ? 'https' : 'http';
+        $host = $request->server['HTTP_HOST'] ?? 'localhost';
+        $base = rtrim(preg_replace('#/(public/)?index\.php$#', '', $request->server['SCRIPT_NAME'] ?? ''), '/');
+        $base = preg_replace('#/public$#', '', $base);
+        return $this->view('install/index', [
+            'title' => 'Install', 'requirements' => self::requirements(), 'suggestedUrl' => "$scheme://$host$base",
+            'sideTitle' => 'Install your CRM platform', 'sideText' => 'Connect your hosting MySQL database and create the first super admin account. Takes about a minute.',
+        ]);
+    }
+
+    public function install(Request $request): Response
+    {
+        $this->guard();
+        $data = Validator::validate($request->all(), [
+            'app_name' => 'required|max:80', 'app_url' => 'required|url', 'db_host' => 'required|max:190', 'db_port' => 'required|integer',
+            'db_database' => 'required|max:120', 'db_username' => 'required|max:120', 'db_password' => 'nullable|max:255',
+            'admin_name' => 'required|max:120', 'admin_email' => 'required|email', 'admin_password' => 'required|password|confirmed',
+        ], ['admin_password' => 'Password']);
+        $data['admin_password_confirmation'] = $request->str('admin_password_confirmation');
+
+        foreach (self::requirements() as $label => $ok) {
+            if (!$ok) {
+                return $this->back($request, "Requirement not met: $label", 'error', '/install');
+            }
+        }
+        $db = ['host' => $data['db_host'], 'port' => (int) $data['db_port'], 'database' => $data['db_database'], 'username' => $data['db_username'], 'password' => (string) ($data['db_password'] ?? ''), 'charset' => 'utf8mb4'];
+        try {
+            $pdo = DB::connect($db);
+        } catch (\Throwable $e) {
+            return $this->back($request, 'Could not connect to the database: ' . $e->getMessage(), 'error', '/install');
+        }
+
+        $key = Crypto::generateKey();
+        $env = [
+            'APP_NAME' => $data['app_name'], 'APP_ENV' => 'production', 'APP_DEBUG' => 'false', 'APP_URL' => rtrim($data['app_url'], '/'),
+            'APP_KEY' => $key, 'APP_INSTALLED' => 'false', 'DB_HOST' => $db['host'], 'DB_PORT' => (string) $db['port'],
+            'DB_DATABASE' => $db['database'], 'DB_USERNAME' => $db['username'], 'DB_PASSWORD' => $db['password'],
+            'SESSION_SECURE' => str_starts_with($data['app_url'], 'https') ? 'true' : 'false', 'SESSION_LIFETIME' => '7200',
+            'UPLOAD_MAX_MB' => '10', 'CRON_KEY' => Crypto::randomToken(24),
+        ];
+        foreach ($env as $k => $v) {
+            Env::set($k, $v);
+        }
+        Config::set('app.key', $key);
+        Config::set('app.name', $data['app_name']);
+        Config::set('app.url', $env['APP_URL']);
+        DB::setPdo($pdo);
+
+        try {
+            Migrator::run();
+            Seeder::all();
+            \App\Core\Settings::setPlatform('branding.name', $data['app_name']);
+            if (!DB::value('SELECT id FROM super_admins WHERE email = ?', [$data['admin_email']])) {
+                DB::insert('super_admins', [
+                    'name' => $data['admin_name'], 'email' => $data['admin_email'], 'password' => password_hash($data['admin_password'], PASSWORD_DEFAULT),
+                    'status' => 'active', 'created_at' => DB::now(), 'updated_at' => DB::now(),
+                ]);
+            }
+        } catch (\Throwable $e) {
+            return $this->back($request, 'Installation failed while creating tables: ' . $e->getMessage(), 'error', '/install');
+        }
+
+        $env['APP_INSTALLED'] = 'true';
+        $content = self::envFile($env);
+        if (@file_put_contents(BASE_PATH . '/.env', $content, LOCK_EX) === false) {
+            return $this->view('install/manual', ['title' => 'Almost done', 'envContent' => $content]);
+        }
+        @chmod(BASE_PATH . '/.env', 0600);
+        flash('success', 'Installation complete! Sign in with your super admin account.');
+        return Response::redirect(rtrim($env['APP_URL'], '/') . '/admin/login');
+    }
+
+    public static function envFile(array $env): string
+    {
+        $out = "# Generated by installer on " . gmdate('Y-m-d H:i') . " UTC. Keep APP_KEY safe: it decrypts stored integration tokens.\n";
+        foreach ($env as $k => $v) {
+            $v = (string) $v;
+            $out .= $k . '=' . (preg_match('/[\s#"\'=]/', $v) ? '"' . str_replace('"', '\"', $v) . '"' : $v) . "\n";
+        }
+        return $out;
+    }
+}

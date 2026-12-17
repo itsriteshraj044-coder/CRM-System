@@ -1,0 +1,14 @@
+# Root .htaccess for shared hosting where the whole project is uploaded into public_html.
+# Every request is routed into /public; application folders are never web-accessible.
+Options -Indexes
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteRule ^(app|bootstrap|config|database|storage|cron|bin|tests|docs|routes|\.tools|\.git)(/.*)?$ - [F,L]
+    RewriteRule ^\.env - [F,L]
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+<FilesMatch "^\.(env|git|htpasswd)">
+    Require all denied
+</FilesMatch>

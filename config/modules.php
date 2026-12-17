@@ -1,0 +1,89 @@
+<?php
+/**
+ * Feature modules (toggled per plan and per organization) and the RBAC permission catalogue.
+ * Permissions are synced into the `permissions` table by `php bin/console permissions:sync`
+ * (also run automatically by migrations / installer).
+ */
+return [
+    // key => [label, description, core(always on)]
+    'features' => [
+        'leads'         => ['Leads', 'Lead capture, scoring, follow-ups and conversion', true],
+        'contacts'      => ['Contacts', 'Individual contact records', false],
+        'companies'     => ['Companies', 'Company / account records', false],
+        'customers'     => ['Customers', 'Customer profiles and lifetime value', false],
+        'deals'         => ['Deals & Pipelines', 'Kanban sales pipelines and opportunities', false],
+        'tasks'         => ['Tasks & Calendar', 'Tasks, reminders, follow-ups and calendar feed', false],
+        'products'      => ['Products & Services', 'Catalogue used for lead interest and routing', false],
+        'reports'       => ['Reports & Analytics', 'Dashboards, charts and exports', false],
+        'automation'    => ['Workflow Automation', 'Visual trigger → action workflows', false],
+        'meta_leads'    => ['Facebook & Instagram Leads', 'Meta Lead Ads OAuth, webhooks and sync', false],
+        'email'         => ['Email (SMTP)', 'Send and log emails from the CRM', false],
+        'whatsapp'      => ['WhatsApp Business', 'WhatsApp Cloud API messaging', false],
+        'sms'           => ['SMS Gateway', 'SMS via HTTP gateway or Twilio', false],
+        'import_export' => ['Import / Export', 'CSV / Excel import and export', false],
+        'api'           => ['REST API', 'API keys and REST endpoints', false],
+    ],
+
+    // Which feature module gates each permission module (missing = always available)
+    'permission_feature' => [
+        'leads' => 'leads', 'contacts' => 'contacts', 'companies' => 'companies', 'customers' => 'customers',
+        'deals' => 'deals', 'pipelines' => 'deals', 'tasks' => 'tasks', 'products' => 'products',
+        'reports' => 'reports', 'automation' => 'automation', 'meta' => 'meta_leads', 'api' => 'api',
+    ],
+
+    // module => [label, [actions]]
+    'permissions' => [
+        'dashboard'    => ['Dashboard', ['view']],
+        'leads'        => ['Leads', ['view', 'create', 'edit', 'delete', 'export', 'import', 'assign']],
+        'contacts'     => ['Contacts', ['view', 'create', 'edit', 'delete', 'export', 'import']],
+        'companies'    => ['Companies', ['view', 'create', 'edit', 'delete', 'export']],
+        'customers'    => ['Customers', ['view', 'create', 'edit', 'delete', 'export']],
+        'deals'        => ['Deals', ['view', 'create', 'edit', 'delete', 'export', 'assign']],
+        'pipelines'    => ['Pipelines', ['manage']],
+        'tasks'        => ['Tasks', ['view', 'create', 'edit', 'delete', 'assign']],
+        'products'     => ['Products', ['view', 'create', 'edit', 'delete']],
+        'reports'      => ['Reports', ['view', 'export']],
+        'automation'   => ['Automation', ['view', 'create', 'edit', 'delete']],
+        'communication' => ['Communication', ['send']],
+        'meta'         => ['Meta Lead Ads', ['view', 'manage']],
+        'integrations' => ['Integrations', ['view', 'manage']],
+        'users'        => ['Employees', ['view', 'create', 'edit', 'delete']],
+        'roles'        => ['Roles & Permissions', ['view', 'manage']],
+        'teams'        => ['Teams', ['view', 'manage']],
+        'settings'     => ['Settings & Customization', ['manage']],
+        'billing'      => ['Billing', ['view']],
+        'audit'        => ['Audit Log', ['view']],
+        'api'          => ['API Keys', ['manage']],
+    ],
+
+    'action_labels' => [
+        'view' => 'View', 'create' => 'Create', 'edit' => 'Edit', 'delete' => 'Delete', 'export' => 'Export',
+        'import' => 'Import', 'assign' => 'Assign', 'manage' => 'Manage', 'send' => 'Send',
+    ],
+
+    // Default roles created for each new organization: slug => [name, scope, is_admin, permissions('*' = all)]
+    'default_roles' => [
+        'org-admin' => ['Organization Admin', 'all', true, ['*']],
+        'sales-manager' => ['Sales Manager', 'team', false, [
+            'dashboard.view', 'leads.*', 'contacts.*', 'companies.*', 'customers.*', 'deals.*', 'pipelines.manage',
+            'tasks.*', 'products.view', 'reports.*', 'communication.send', 'users.view', 'teams.view', 'meta.view', 'automation.view',
+        ]],
+        'sales-executive' => ['Sales Executive', 'own', false, [
+            'dashboard.view', 'leads.view', 'leads.create', 'leads.edit', 'contacts.view', 'contacts.create', 'contacts.edit',
+            'companies.view', 'customers.view', 'deals.view', 'deals.create', 'deals.edit', 'tasks.view', 'tasks.create', 'tasks.edit',
+            'products.view', 'communication.send',
+        ]],
+        'marketing-manager' => ['Marketing Manager', 'all', false, [
+            'dashboard.view', 'leads.*', 'contacts.view', 'contacts.export', 'reports.*', 'meta.*', 'automation.*',
+            'products.*', 'tasks.view', 'tasks.create', 'communication.send', 'integrations.view',
+        ]],
+        'marketing-executive' => ['Marketing Executive', 'team', false, [
+            'dashboard.view', 'leads.view', 'leads.create', 'leads.edit', 'leads.import', 'reports.view', 'meta.view',
+            'tasks.view', 'tasks.create', 'products.view',
+        ]],
+        'support-executive' => ['Support Executive', 'own', false, [
+            'dashboard.view', 'contacts.view', 'contacts.edit', 'customers.view', 'customers.edit', 'tasks.view',
+            'tasks.create', 'tasks.edit', 'leads.view', 'communication.send',
+        ]],
+    ],
+];
