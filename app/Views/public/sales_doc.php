@@ -1,7 +1,7 @@
 <?php
 /**
  * Client view of a shared quotation / invoice (no login). Rendered inside the document's organization context.
- * @var array $doc @var array $items @var array $billTo @var array $org @var bool $canRespond
+ * @var array $doc @var array $items @var array $billTo @var array $org @var bool $canRespond @var array $payGateways
  */
 use App\Core\View;
 use App\Services\SalesDocs;
@@ -52,6 +52,10 @@ echo View::partial('partials/head', [
     <div class="alert alert-info sd-no-print"><?= icon('info') ?><div>This quotation was declined. Contact us if you would like a revised offer.</div></div>
   <?php elseif (!$isQuote && $doc['status'] === 'paid'): ?>
     <div class="alert alert-success sd-no-print"><?= icon('check-circle-2') ?><div>This invoice has been paid in full. Thank you!</div></div>
+  <?php endif; ?>
+
+  <?php if (!empty($payGateways)): // Online Payments module ?>
+    <?= View::partial('payments/pay_now', ['doc' => $doc, 'gateways' => $payGateways, 'org' => $org]) ?>
   <?php endif; ?>
 
   <?= View::partial('org/sales_docs/_document', ['doc' => $doc, 'items' => $items, 'billTo' => $billTo, 'org' => $org]) ?>

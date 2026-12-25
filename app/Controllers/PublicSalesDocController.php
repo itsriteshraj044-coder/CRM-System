@@ -58,6 +58,8 @@ final class PublicSalesDocController extends Controller
             $html = View::render('public/sales_doc', [
                 'title' => SalesDocs::title($doc), 'doc' => $doc, 'items' => SalesDocs::items((int) $doc['id']),
                 'billTo' => SalesDocs::billTo($doc), 'org' => Tenant::org(), 'canRespond' => $this->canRespond($doc),
+                // Online Payments module: gateways that can collect this invoice's balance ([] = no "Pay now").
+                'payGateways' => \App\Services\OnlinePayments::available($doc),
             ]);
             return Response::html($html)->withHeader('X-Robots-Tag', 'noindex, nofollow')->withHeader('Cache-Control', 'no-store');
         });
