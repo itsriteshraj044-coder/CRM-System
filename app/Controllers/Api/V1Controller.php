@@ -99,7 +99,15 @@ final class V1Controller extends Controller
         PlanLimits::ensure('leads');
         $data = $this->leadInput($request, true);
         if ($request->bool('dedupe') && ($dups = LeadService::findDuplicates($data['email'] ?? null, $data['phone'] ?? null))) {
-            return $this->json(['message' => 'A lead with this email or phone already exists.', 'existing_id' => (int) $dups[0]['id']], 409);
+            // The duplicate still blocks the create, but its id is only revealed when the key's user may see it.
+            $out = ['message' => 'A lead with this email or phone already exists.'];
+            foreach ($dups as $d) {
+                if (Auth::canSeeOwner($d['owner_id'] !== null ? (int) $d['owner_id'] : null)) { // same rule as GET /leads/{id}
+                    $out['existing_id'] = (int) $d['id'];
+                    break;
+                }
+            }
+            return $this->json($out, 409);
         }
         $data['source_id'] ??= LeadService::sourceIdBySlug('api');
         $id = LeadService::create($data, ['channel' => 'api', 'auto_assign' => empty($data['owner_id'])]);
@@ -370,6 +378,11 @@ final class V1Controller extends Controller
     {
         if (!Modules::enabled($module)) {
             throw new HttpException(403, "The $module module is not enabled for this organization.");
+        }
+        // Key scope (on top of the employee's RBAC): "<module>:read" for *.view, "<module>:write" for everything else.
+        $scope = $module . ':' . (str_ends_with($perm, '.view') ? 'read' : 'write');
+        if (!Auth::apiScopeAllows($scope)) {
+            throw new HttpException(403, "This API key does not have the scope $scope required for this endpoint.");
         }
         if (!Auth::can($perm)) {
             throw new HttpException(403, "This API key's user lacks the permission $perm.");

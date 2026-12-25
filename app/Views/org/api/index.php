@@ -27,13 +27,14 @@ $endpoints = [
 <div class="card mb-2">
   <?php if (!$keys): ?><div class="empty"><?= icon('key-round') ?><h3>No API keys</h3><p>Create a key to start using the API.</p></div><?php else: ?>
   <div class="table-wrap"><table class="table">
-    <thead><tr><th>Name</th><th>Key</th><th>Acts as</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+    <thead><tr><th>Name</th><th>Key</th><th>Acts as</th><th>Access</th><th>Last used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
     <tbody>
     <?php foreach ($keys as $k): $expired = $k['expires_at'] && strtotime($k['expires_at'] . ' UTC') < time(); ?>
       <tr>
         <td><strong><?= e($k['name']) ?></strong><div class="xs subtle">Created <?= e(fmt_date($k['created_at'])) ?></div></td>
         <td><code><?= e($k['key_prefix']) ?>…</code></td>
         <td><?= e($k['user_name']) ?></td>
+        <td class="small"><?php $sc = \App\Models\ApiKey::scopesOf($k); ?><?= $sc === null ? 'Full access' : ($sc ? e(implode(', ', $sc)) : 'None') ?></td>
         <td class="small"><?= e(time_ago($k['last_used_at'])) ?></td>
         <td class="small"><?= $k['expires_at'] ? e(fmt_date($k['expires_at'])) : 'Never' ?></td>
         <td><?= $k['revoked_at'] ? badge('Revoked', '#ef4444') : ($expired ? badge('Expired', '#f59e0b') : badge('Active', '#10b981')) ?></td>
@@ -48,7 +49,7 @@ $endpoints = [
 <div class="card">
   <div class="card-head"><h2>API reference</h2><span class="small muted">Base URL: <code><?= e($base) ?></code></span></div>
   <div class="card-body">
-    <p class="small muted">Authenticate every request with <code>Authorization: Bearer &lt;key&gt;</code>. Requests and responses are JSON. A key has exactly the permissions and data visibility of the employee who created it. Limit: 120 requests / minute per key.</p>
+    <p class="small muted">Authenticate every request with <code>Authorization: Bearer &lt;key&gt;</code>. Requests and responses are JSON. A key has at most the permissions and data visibility of the employee who created it, further limited to the scopes chosen when it was created (<code>leads:read</code>, <code>leads:write</code>, …; write includes read). Limit: 120 requests / minute per key; 30 failed authentications / minute per IP.</p>
     <div class="table-wrap"><table class="table table-compact mb-2">
       <thead><tr><th>Method</th><th>Endpoint</th><th>Description</th></tr></thead>
       <tbody><?php foreach ($endpoints as [$m, $p, $d]): ?><tr><td><span class="pill mono"><?= $m ?></span></td><td><code><?= e($p) ?></code></td><td class="small"><?= e($d) ?></td></tr><?php endforeach; ?></tbody>
@@ -60,7 +61,7 @@ $endpoints = [
   -d '{"full_name":"Jane Doe","email":"jane@example.com","phone":"+15551234567","city":"Austin","custom":{"budget":250000}}'</pre>
     <h3 class="mb-1 mt-2">List leads updated since a date</h3>
     <pre class="small" style="background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:12px;overflow-x:auto">curl "<?= e($base) ?>/leads?updated_since=2026-01-01T00:00:00Z&amp;per_page=50" -H "Authorization: Bearer nx_your_key"</pre>
-    <p class="small muted mb-0">Errors: 401 invalid key · 403 missing permission · 404 not found · 409 duplicate (with <code>dedupe=1</code>) · 422 validation (<code>errors</code> object) · 429 rate limit.</p>
+    <p class="small muted mb-0">Errors: 401 invalid key · 403 missing permission or scope · 404 not found · 409 duplicate (with <code>dedupe=1</code>) · 422 validation (<code>errors</code> object) · 429 rate limit.</p>
   </div>
 </div>
 
@@ -69,7 +70,14 @@ $endpoints = [
   <div class="modal-body">
     <div class="field"><label class="req">Name</label><input name="name" required maxlength="120" placeholder="e.g. Website contact form"></div>
     <div class="field"><label>Expires</label><select name="expires_in"><option value="never">Never</option><option value="30">In 30 days</option><option value="90">In 90 days</option><option value="365">In 1 year</option></select></div>
-    <p class="xs subtle mb-0">The key acts as you (<?= e(user()['name']) ?>) with your permissions.</p>
+    <div class="field"><label>Access</label>
+      <label class="check"><input type="radio" name="access" value="read" checked> Read-only (all modules)</label>
+      <label class="check"><input type="radio" name="access" value="custom"> Only the scopes ticked below</label>
+      <label class="check"><input type="radio" name="access" value="full"> Full access (everything your role allows)</label>
+      <div class="mt-1"><?php foreach (\App\Models\ApiKey::SCOPES as $scope => $label): ?><label class="check small"><input type="checkbox" name="scopes[]" value="<?= e($scope) ?>"> <code><?= e($scope) ?></code> <?= e($label) ?></label><?php endforeach; ?></div>
+      <?= error_for('scopes') ?>
+    </div>
+    <p class="xs subtle mb-0">The key acts as you (<?= e(user()['name']) ?>) and can never do more than your role allows.</p>
   </div>
   <div class="modal-foot"><button class="btn" type="button" data-modal-close>Cancel</button><button class="btn btn-primary">Create key</button></div>
 </form></div></div>

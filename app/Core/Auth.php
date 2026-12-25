@@ -16,6 +16,7 @@ final class Auth
     private static ?array $role = null;
     private static ?array $permissions = null;
     private static ?array $apiUser = null;
+    private static ?array $apiScopes = null;
 
     // ---------- organization users ----------
 
@@ -61,12 +62,22 @@ final class Auth
         DB::update('users', ['last_login_at' => DB::now()], ['id' => $user['id']]);
     }
 
-    /** Authenticate a request as a user without a session (API keys). */
-    public static function setApiUser(array $user): void
+    /**
+     * Authenticate a request as a user without a session (API keys).
+     * @param array|null $scopes the key's scopes (null = full access, see ApiKey::SCOPES)
+     */
+    public static function setApiUser(array $user, ?array $scopes = null): void
     {
         self::$apiUser = $user;
+        self::$apiScopes = $scopes;
         self::$role = null;
         self::$permissions = null;
+    }
+
+    /** Whether the current API key may use $scope (always true for session users and full-access keys). */
+    public static function apiScopeAllows(string $scope): bool
+    {
+        return !self::$apiUser || \App\Models\ApiKey::allows(self::$apiScopes, $scope);
     }
 
     public static function logout(): void
@@ -209,6 +220,6 @@ final class Auth
     /** Reset per-request caches (used between test requests). */
     public static function flush(): void
     {
-        self::$user = self::$admin = self::$role = self::$permissions = self::$apiUser = null;
+        self::$user = self::$admin = self::$role = self::$permissions = self::$apiUser = self::$apiScopes = null;
     }
 }

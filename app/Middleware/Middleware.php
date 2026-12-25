@@ -29,6 +29,9 @@ use App\Core\View;
  */
 final class Middleware
 {
+    /** Failed API-key authentications allowed per IP per minute. */
+    public const API_BAD_KEY_MAX = 30;
+
     public static function run(string $name, Request $request, \Closure $next): Response
     {
         [$key, $arg] = array_pad(explode(':', $name, 2), 2, null);
@@ -119,6 +122,11 @@ final class Middleware
         if (!$token) {
             throw new HttpException(401, 'Missing API key. Send "Authorization: Bearer <key>".');
         }
+        // Key guessing: at most API_BAD_KEY_MAX failed authentications per minute per IP (any keys).
+        $badKey = 'api-bad-key:' . $request->ip();
+        if (RateLimiter::tooMany($badKey, self::API_BAD_KEY_MAX)) {
+            throw new HttpException(429, 'Too many invalid API keys from this address. Try again in a minute.', ['Retry-After' => (string) max(1, RateLimiter::availableIn($badKey))]);
+        }
         if (!RateLimiter::attempt('api:' . substr(hash('sha256', $token), 0, 16), 120, 60)) {
             throw new HttpException(429, 'Rate limit exceeded (120 requests/minute).', ['Retry-After' => '60']);
         }
@@ -128,6 +136,7 @@ final class Middleware
             [Crypto::hashToken($token)]
         );
         if (!$key || $key['user_status'] !== 'active') {
+            RateLimiter::attempt($badKey, self::API_BAD_KEY_MAX, 60);
             throw new HttpException(401, 'Invalid or revoked API key.');
         }
         $user = DB::first('SELECT * FROM users WHERE id = ?', [$key['user_id']]);
@@ -139,7 +148,7 @@ final class Middleware
         if (!Modules::enabled('api')) {
             throw new HttpException(403, 'The REST API module is not enabled for this organization.');
         }
-        Auth::setApiUser($user);
+        Auth::setApiUser($user, \App\Models\ApiKey::scopesOf($key));
         DB::update('api_keys', ['last_used_at' => DB::now()], ['id' => $key['id']]);
         return $next($request);
     }
