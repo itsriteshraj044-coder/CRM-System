@@ -128,11 +128,11 @@ final class WebhookProcessor
                 });
                 $results[] = $res['status'];
             } catch (MetaApiException $e) {
-                $errors[] = 'Org ' . $page['organization_id'] . ': ' . $e->getMessage();
+                $errors[(int) $page['organization_id']] = $e->getMessage();
                 $transient = $transient || !$e->isPermanent();
             } catch (\Throwable $e) {
                 Logger::exception($e, 'meta');
-                $errors[] = 'Org ' . $page['organization_id'] . ': ' . $e->getMessage();
+                $errors[(int) $page['organization_id']] = $e->getMessage();
                 $transient = true;
             }
         }
@@ -141,7 +141,12 @@ final class WebhookProcessor
             $attempts = (int) $ev['attempts'];
             $retry = $transient && $attempts < self::MAX_ATTEMPTS;
             $next = $retry ? gmdate('Y-m-d H:i:s', time() + 60 * self::BACKOFF_MINUTES[min($attempts, count(self::BACKOFF_MINUTES)) - 1]) : null;
-            self::finish($eventId, 'failed', implode(' | ', $errors) . ($retry ? '' : ' (no more retries)'), $orgFirst, $next);
+            // The event row is visible to $orgFirst only: never show it another organization's error text
+            // (each organization has its own detailed entry in meta_lead_sync_logs).
+            $msg = isset($errors[$orgFirst]) ? $errors[$orgFirst] : 'Processed for this workspace';
+            $others = count(array_diff_key($errors, [$orgFirst => 1]));
+            $msg .= $others ? " (also failed for $others other connected workspace(s))" : '';
+            self::finish($eventId, 'failed', $msg . ($retry ? '' : ' (no more retries)'), $orgFirst, $next);
             return 'failed';
         }
         $status = in_array('synced', $results, true) ? 'processed' : (in_array('duplicate', $results, true) ? 'duplicate' : 'processed');
