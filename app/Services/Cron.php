@@ -33,6 +33,7 @@ final class Cron
         'meta_token_check' => 86400,
         'billing' => 3600,
         'cleanup' => 86400,
+        'module_jobs' => 60,
     ];
 
     public static function run(bool $force = false): array
@@ -110,6 +111,30 @@ final class Cron
             Logger::error("cron $task failed for organization $orgId: " . $e->getMessage(), ['file' => $e->getFile() . ':' . $e->getLine()], 'cron');
             return false;
         }
+    }
+
+    /**
+     * Background jobs of feature modules: every class in app/Jobs exposes a static run(): array, called each minute.
+     * One failing job never stops the others.
+     */
+    private static function module_jobs(): array
+    {
+        $out = [];
+        foreach (glob(BASE_PATH . '/app/Jobs/*.php') ?: [] as $file) {
+            $class = 'App\\Jobs\\' . basename($file, '.php');
+            if (!class_exists($class) || !method_exists($class, 'run')) {
+                continue;
+            }
+            try {
+                $out[basename($file, '.php')] = $class::run();
+            } catch (\Throwable $e) {
+                Logger::exception($e, 'cron');
+                $out[basename($file, '.php')] = ['error' => $e->getMessage()];
+            } finally {
+                Tenant::set(null);
+            }
+        }
+        return $out;
     }
 
     private static function meta_webhook_retry(): array

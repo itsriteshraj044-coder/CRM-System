@@ -24,6 +24,10 @@ $router->group(['middleware' => ['throttle:30,3600']], function ($router) {
     $router->post('/f/{key:[A-Za-z0-9_-]+}', [Org\WebFormController::class, 'submit']);
 });
 $router->get('/health', fn () => App\Core\Response::json(['status' => 'ok', 'time' => gmdate('c')]));
+// Inbound webhooks of feature modules (WhatsApp, payment gateways...): no session, no CSRF; each verifies its own signature.
+foreach (glob(BASE_PATH . '/routes/webhooks/*.php') ?: [] as $webhookRoutes) {
+    require $webhookRoutes;
+}
 
 $router->group(['middleware' => ['web']], function ($router) {
     $router->get('/', fn () => App\Core\Response::redirect(App\Core\Auth::check() ? '/dashboard' : '/login'));
