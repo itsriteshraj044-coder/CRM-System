@@ -56,8 +56,10 @@ $router->group(['middleware' => ['web']], function ($router) {
     // ----- Super admin auth -----
     $router->group(['prefix' => '/admin', 'middleware' => ['admin.guest']], function ($router) {
         $router->get('/login', [AdminLoginController::class, 'showLogin']);
+        $router->get('/login/2fa', [AdminLoginController::class, 'showTwoFactor']);
         $router->group(['middleware' => ['throttle:20,60']], function ($router) {
             $router->post('/login', [AdminLoginController::class, 'login']);
+            $router->post('/login/2fa', [AdminLoginController::class, 'verifyTwoFactor']);
             $router->post('/forgot-password', [AdminLoginController::class, 'sendReset']);
             $router->post('/reset-password', [AdminLoginController::class, 'reset']);
         });
@@ -73,6 +75,9 @@ $router->group(['middleware' => ['web']], function ($router) {
         $router->get('/', [Admin\DashboardController::class, 'index']);
         $router->get('/profile', [Admin\AdminUserController::class, 'profile']);
         $router->post('/profile', [Admin\AdminUserController::class, 'updateProfile']);
+        $router->post('/profile/2fa/setup', [Admin\AdminUserController::class, 'twoFactorSetup']);
+        $router->post('/profile/2fa/enable', [Admin\AdminUserController::class, 'twoFactorEnable']);
+        $router->post('/profile/2fa/disable', [Admin\AdminUserController::class, 'twoFactorDisable']);
 
         // Organizations
         $router->get('/organizations', [Admin\OrganizationController::class, 'index']);

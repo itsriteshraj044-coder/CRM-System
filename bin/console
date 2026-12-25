@@ -5,6 +5,7 @@
  *   migrate                   run pending migrations (+ permission sync)
  *   seed                      seed plans, industry templates, platform defaults
  *   admin:create <email> <name>   create a super admin (password prompted or via CRM_ADMIN_PASSWORD env)
+ *   admin:2fa-reset <email>   remove a super admin's two-factor authentication (lost device)
  *   cron                      run scheduled jobs once (same as cron/cron.php)
  *   status                    show migration status
  */
@@ -56,6 +57,18 @@ try {
             DB::upsert('super_admins', ['name' => $name, 'email' => $email, 'password' => password_hash($pw, PASSWORD_DEFAULT), 'status' => 'active', 'created_at' => DB::now(), 'updated_at' => DB::now()], ['name', 'password', 'status', 'updated_at']);
             echo "Super admin $email saved.\n";
             break;
+        case 'admin:2fa-reset':
+            // The only way to remove another super admin's two-factor setup (lost device): needs server access.
+            $email = strtolower($argv[2] ?? '');
+            $admin = $email ? DB::first('SELECT id, email FROM super_admins WHERE email = ?', [$email]) : null;
+            if (!$admin) {
+                exit("Usage: php bin/console admin:2fa-reset email@example.com  (no super admin with that email)\n");
+            }
+            App\Services\AdminTwoFactor::disable((int) $admin['id']);
+            DB::query('UPDATE super_admins SET auth_version = auth_version + 1 WHERE id = ?', [(int) $admin['id']]); // sign out existing sessions
+            App\Services\Audit::log('admin.2fa_reset', 'super_admin', (int) $admin['id'], 'Two-factor authentication reset from the command line');
+            echo "Two-factor authentication removed for {$admin['email']}; existing sessions were signed out.\n";
+            break;
         case 'demo:create':
             $res = App\Services\DemoData::createWorkspace($argv[3] ?? null, $argv[2] ?? 'real-estate');
             echo "Demo organization #{$res['organization_id']} created.\n  Sign in: {$res['admin_email']} / {$res['password']}\n  ", json_encode($res['counts']), "\n";
@@ -64,7 +77,7 @@ try {
             require BASE_PATH . '/cron/cron.php';
             break;
         default:
-            echo "Commands: key:generate | migrate | seed | status | admin:create <email> <name> | demo:create [real-estate|travel] [name] | cron\n";
+            echo "Commands: key:generate | migrate | seed | status | admin:create <email> <name> | admin:2fa-reset <email> | demo:create [real-estate|travel] [name] | cron\n";
     }
 } catch (Throwable $e) {
     fwrite(STDERR, 'Error: ' . $e->getMessage() . "\n");
