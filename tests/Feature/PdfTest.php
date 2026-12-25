@@ -172,13 +172,15 @@ return [
         $c->post("/documents/$id2/send", ['mode' => 'link', 'signer_email' => 'x@sign.test', 'expires_days' => '30']);
         $d2 = DB::first('SELECT * FROM documents WHERE id = ?', [$id2]);
         $c->logout();
+        // Images before signing (e.g. the organization logo); a typed signature must not add one.
+        $imagesBefore = substr_count($c->get('/sign/' . $d2['public_token'] . '/pdf')->body, '/Subtype /Image');
         $c->post('/sign/' . $d2['public_token'], ['signer_name' => 'Typed Person', 'agree' => '1', 'sign_mode' => 'type', 'signature' => '', 'hash' => $d2['content_hash']]);
         Assert::equals('signed', DB::value('SELECT status FROM documents WHERE id = ?', [$id2]), 'typed signature accepted');
         $s = $assertPdf($c->get('/sign/' . $d2['public_token'] . '/pdf'), $d2['number'] . '.pdf');
         Assert::true((bool) preg_match('~/F3 [0-9.]+ Tf~', $s), 'typed name in Helvetica-Oblique');
         Assert::contains('(Typed Person) Tj', $s);
         Assert::contains('(Typed signature', $s);
-        Assert::notContains('/Subtype /Image', $s, 'no image for a typed signature');
+        Assert::equals($imagesBefore, substr_count($s, '/Subtype /Image'), 'no image for a typed signature');
         $c->loginAs($fx['adminA']);
         $id3 = $redirectId($c->post('/documents', ['title' => 'Void PDF', 'body' => 'Text.']));
         $c->post("/documents/$id3/send", ['mode' => 'link', 'signer_email' => 'v@sign.test', 'expires_days' => '30']);
