@@ -97,6 +97,21 @@ final class Cron
         return $out;
     }
 
+    /**
+     * Runs one organization's share of a task in its tenant context. A failure is logged and swallowed so that
+     * one broken organization (bad data, revoked token...) never blocks the organizations processed after it.
+     */
+    private static function isolated(string $task, int $orgId, callable $fn): bool
+    {
+        try {
+            Tenant::run($orgId, $fn);
+            return true;
+        } catch (\Throwable $e) {
+            Logger::error("cron $task failed for organization $orgId: " . $e->getMessage(), ['file' => $e->getFile() . ':' . $e->getLine()], 'cron');
+            return false;
+        }
+    }
+
     private static function meta_webhook_retry(): array
     {
         return WebhookProcessor::retryDue();
@@ -114,7 +129,7 @@ final class Cron
         $rows = DB::select("SELECT t.* FROM tasks t JOIN organizations o ON o.id = t.organization_id AND o.status IN ('active','trial') AND o.deleted_at IS NULL
                             WHERE t.status IN ('pending','in_progress') AND t.assigned_to IS NOT NULL AND t.remind_at IS NOT NULL AND t.reminded_at IS NULL AND t.remind_at <= UTC_TIMESTAMP() LIMIT 300");
         foreach ($rows as $t) {
-            Tenant::run((int) $t['organization_id'], function () use ($t, &$sent) {
+            self::isolated('task_reminders', (int) $t['organization_id'], function () use ($t, &$sent) {
                 Notifier::notify((int) $t['assigned_to'], 'task.reminder', 'Reminder: ' . $t['title'], $t['due_at'] ? 'Due ' . fmt_datetime($t['due_at']) : '', '/tasks?task=' . $t['id']);
                 DB::update('tasks', ['reminded_at' => DB::now()], ['id' => $t['id']]);
                 $sent++;
@@ -124,7 +139,7 @@ final class Cron
                                WHERE t.status IN ('pending','in_progress') AND t.assigned_to IS NOT NULL AND t.due_at IS NOT NULL AND t.due_at <= UTC_TIMESTAMP()
                                AND t.overdue_notified_at IS NULL AND t.due_at >= ? LIMIT 300", [gmdate('Y-m-d H:i:s', time() - 7 * 86400)]);
         foreach ($overdue as $t) {
-            Tenant::run((int) $t['organization_id'], function () use ($t, &$sent) {
+            self::isolated('task_reminders', (int) $t['organization_id'], function () use ($t, &$sent) {
                 Notifier::notify((int) $t['assigned_to'], 'task.overdue', 'Overdue: ' . $t['title'], 'This task was due ' . time_ago($t['due_at']) . '.', '/tasks?task=' . $t['id'], false);
                 DB::update('tasks', ['overdue_notified_at' => DB::now()], ['id' => $t['id']]);
                 $sent++;
@@ -140,7 +155,7 @@ final class Cron
         $orgIds = DB::column("SELECT DISTINCT p.organization_id FROM meta_pages p JOIN organizations o ON o.id = p.organization_id
                               WHERE p.is_selected = 1 AND p.status <> 'disconnected' AND o.status IN ('active','trial') AND o.deleted_at IS NULL");
         foreach ($orgIds as $orgId) {
-            Tenant::run((int) $orgId, function () use (&$out) {
+            $ok = self::isolated('meta_reconcile', (int) $orgId, function () use (&$out) {
                 if (!Modules::enabled('meta_leads')) {
                     return;
                 }
@@ -149,6 +164,7 @@ final class Cron
                 $out['created'] += $s['created'];
                 $out['errors'] += count($s['errors']);
             });
+            $out['errors'] += $ok ? 0 : 1;
         }
         return $out;
     }
@@ -157,7 +173,7 @@ final class Cron
     {
         $n = 0;
         foreach (DB::select("SELECT id, organization_id FROM meta_accounts WHERE status IN ('active','error')") as $a) {
-            Tenant::run((int) $a['organization_id'], function () use ($a, &$n) {
+            self::isolated('meta_token_check', (int) $a['organization_id'], function () use ($a, &$n) {
                 MetaConnection::checkAccount((int) $a['id']);
                 $n++;
             });

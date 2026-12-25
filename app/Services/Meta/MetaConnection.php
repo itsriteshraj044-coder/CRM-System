@@ -190,7 +190,18 @@ final class MetaConnection
         $stats['fetched'] += count($leads);
         foreach ($leads as $lead) {
             $lead['form_id'] ??= $form['form_id'];
-            $res = LeadIngestor::ingest($page, $lead, $channel);
+            try {
+                $res = LeadIngestor::ingest($page, $lead, $channel);
+            } catch (MetaApiException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                // One malformed lead (too-long value, integrity error...) must not stop the rest of the form,
+                // the other forms, or the reconciliation of every organization after this one.
+                \App\Core\Logger::exception($e, 'meta');
+                LeadIngestor::log($page, $form, (string) ($lead['id'] ?? ''), null, $channel, 'failed', 'Lead import failed: ' . mb_substr($e->getMessage(), 0, 300));
+                $stats['errors'][] = $form['name'] . ' / lead ' . ($lead['id'] ?? '?') . ': import failed';
+                continue;
+            }
             match ($res['status']) {
                 'synced' => $stats['created']++,
                 'duplicate' => $stats['duplicates']++,

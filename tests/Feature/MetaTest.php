@@ -278,4 +278,19 @@ return [
             Assert::true(!isset($out['error']), "cron task $task: " . json_encode($out));
         }
     },
+    'meta: one broken lead does not stop reconciliation of the rest' => function (TestClient $c, array $fx) {
+        $state = [];
+        fakeGraph($state);
+        DB::query("UPDATE meta_forms SET is_enabled = 1 WHERE organization_id = ? AND form_id = 'F1'", [$fx['orgA']]);
+        $broken = metaLead('L900');
+        unset($broken['id']); // makes LeadIngestor throw
+        $state['form_leads'] = [$broken, metaLead('L901')];
+        Tenant::run($fx['orgA'], function () {
+            $s = App\Services\Meta\MetaConnection::reconcile(time() - 86400);
+            Assert::equals(1, $s['created'], 'the valid lead after the broken one is still imported');
+            Assert::true(count($s['errors']) >= 1, 'broken lead reported');
+        });
+        Assert::equals(1, (int) DB::value("SELECT COUNT(*) FROM leads WHERE meta_lead_id = 'L901' AND organization_id = ?", [$fx['orgA']]));
+        Assert::true((bool) DB::value("SELECT id FROM meta_lead_sync_logs WHERE organization_id = ? AND status = 'failed' AND message LIKE 'Lead import failed%'", [$fx['orgA']]), 'failure logged');
+    },
 ];
