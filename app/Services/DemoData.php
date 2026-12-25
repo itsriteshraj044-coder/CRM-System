@@ -358,6 +358,109 @@ final class DemoData
             $out += $made;
         }
 
+        if (self::tableExists('projects') && $customers) {
+            $n = 0;
+            $isTravel = self::$p['custom'] === 'travel';
+            $phases = $isTravel
+                ? [['Itinerary & bookings', ['Confirm flights and PNR', 'Block hotel rooms', 'Book sightseeing & transfers']], ['Documents', ['Collect passports', 'Apply for visas', 'Issue travel insurance']], ['Departure', ['Send final itinerary & vouchers', 'Pre-departure briefing call', 'Airport assistance']]]
+                : [['Documentation', ['Collect KYC documents', 'Prepare sale agreement', 'Home-loan sanction letter']], ['Registration', ['Pay stamp duty', 'Registration appointment', 'Hand over registered copy']], ['Possession', ['Final unit inspection', 'Hand over keys', 'Welcome kit & society intro']]];
+            foreach (array_slice($customers, 0, 5) as $k => $cu) {
+                $start = $cu['since'];
+                $pid = DB::insert('projects', [
+                    'organization_id' => $orgId, 'code' => Projects::nextCode(), 'name' => $cu['lead']['name'] . ' – ' . ($isTravel ? 'Trip delivery' : 'Handover'),
+                    'customer_id' => $cu['id'], 'owner_id' => $cu['lead']['owner'] ?? $adminId, 'status' => $k === 4 ? 'completed' : ($k === 3 ? 'planning' : 'active'),
+                    'priority' => $pick(['medium', 'high']), 'start_date' => gmdate('Y-m-d', $start), 'due_date' => gmdate('Y-m-d', $start + 45 * 86400),
+                    'completed_at' => $k === 4 ? $ts($now - 86400) : null, 'budget' => $cu['lead']['value'], 'currency' => 'INR',
+                    'description' => 'Everything needed after the booking, tracked step by step.', 'created_by' => $adminId, 'created_at' => $ts($start), 'updated_at' => $ts($now),
+                ]);
+                $team = array_values(array_unique(array_filter([$cu['lead']['owner'] ?? $adminId, $adminId, $pick($sales)])));
+                foreach ($team as $uid) {
+                    DB::query('INSERT IGNORE INTO project_members (organization_id, project_id, user_id, created_at) VALUES (?, ?, ?, ?)', [$orgId, $pid, $uid, $ts($start)]);
+                }
+                $doneUntil = $k === 4 ? 99 : ($k === 3 ? 0 : mt_rand(2, 6));
+                $i = 0;
+                foreach ($phases as $mi => [$mName, $titles]) {
+                    $mid = DB::insert('project_milestones', ['organization_id' => $orgId, 'project_id' => $pid, 'name' => $mName, 'due_date' => gmdate('Y-m-d', $start + ($mi + 1) * 15 * 86400), 'completed_at' => $doneUntil >= ($mi + 1) * 3 ? $ts($start + ($mi + 1) * 14 * 86400) : null, 'sort_order' => $mi, 'created_at' => $ts($start), 'updated_at' => $ts($start)]);
+                    foreach ($titles as $title) {
+                        $status = $i < $doneUntil ? 'done' : ($i === $doneUntil ? 'in_progress' : ($i === $doneUntil + 1 ? 'review' : 'todo'));
+                        $assignee = $team[$i % count($team)];
+                        $tid = DB::insert('project_tasks', [
+                            'organization_id' => $orgId, 'project_id' => $pid, 'milestone_id' => $mid, 'title' => $title, 'assigned_to' => $assignee, 'status' => $status,
+                            'priority' => $pick(['low', 'medium', 'high']), 'due_date' => gmdate('Y-m-d', $start + ($i + 2) * 4 * 86400), 'estimate_hours' => mt_rand(1, 6),
+                            'completed_at' => $status === 'done' ? $ts(min($start + ($i + 1) * 4 * 86400, $now)) : null, 'sort_order' => $i, 'created_by' => $adminId,
+                            'created_at' => $ts($start), 'updated_at' => $ts($now),
+                        ]);
+                        if ($status !== 'todo') {
+                            DB::insert('project_time_logs', ['organization_id' => $orgId, 'project_id' => $pid, 'project_task_id' => $tid, 'user_id' => $assignee, 'minutes' => mt_rand(2, 10) * 15, 'note' => 'Worked on ' . strtolower($title), 'logged_on' => gmdate('Y-m-d', min($start + ($i + 1) * 4 * 86400, $now)), 'created_at' => $ts($now)]);
+                        }
+                        $i++;
+                    }
+                }
+                $n++;
+            }
+            $out['projects'] = $n;
+        }
+
+        if (self::tableExists('documents') && $customers) {
+            $n = 0;
+            $tpls = [];
+            foreach (Documents::STARTERS as [$tName, $tCat, $tBody]) {
+                $tpls[] = ['id' => DB::insert('document_templates', ['organization_id' => $orgId, 'name' => $tName, 'category' => $tCat, 'body' => $tBody, 'created_by' => $adminId, 'created_at' => $ts($now), 'updated_at' => $ts($now)]), 'name' => $tName, 'body' => $tBody];
+            }
+            foreach (['signed', 'signed', 'sent', 'viewed', 'draft'] as $k => $status) {
+                $cu = $customers[($k + 2) % count($customers)];
+                $tpl = $tpls[$k % count($tpls)];
+                $sent = $now - mt_rand(3, 25) * 86400;
+                $body = Documents::merge($tpl['body'], ['client_name' => $cu['lead']['name'], 'client_email' => $cu['lead']['email'], 'company' => '', 'deal_title' => '', 'deal_value' => '', 'date' => gmdate('d M Y', $sent), 'org_name' => self::$p['org'], 'owner_name' => 'Demo Owner']);
+                $signed = $status === 'signed';
+                DB::insert('documents', [
+                    'organization_id' => $orgId, 'number' => Documents::nextNumber(), 'title' => $tpl['name'] . ' – ' . $cu['lead']['name'], 'body' => $status === 'draft' ? $tpl['body'] : $body,
+                    'template_id' => $tpl['id'], 'customer_id' => $cu['id'], 'owner_id' => $cu['lead']['owner'] ?? $adminId, 'status' => $status, 'public_token' => Documents::token(),
+                    'signer_name' => $cu['lead']['name'], 'signer_email' => $cu['lead']['email'], 'sent_at' => $status !== 'draft' ? $ts($sent) : null,
+                    'viewed_at' => in_array($status, ['viewed', 'signed'], true) ? $ts($sent + 3600) : null, 'signed_at' => $signed ? $ts($sent + 7200) : null,
+                    'signature_name_typed' => $signed ? $cu['lead']['name'] : null, 'signature_method' => $signed ? 'type' : null, 'signer_ip' => $signed ? '103.21.58.' . mt_rand(2, 250) : null,
+                    'signer_user_agent' => $signed ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)' : null, 'content_hash' => $status !== 'draft' ? Documents::hash($body) : null,
+                    'expires_at' => $status !== 'draft' ? $ts($sent + 30 * 86400) : null, 'created_by' => $adminId, 'created_at' => $ts($sent - 3600), 'updated_at' => $ts($sent),
+                ]);
+                $n++;
+            }
+            $out['documents'] = $n;
+        }
+
+        if (self::tableExists('campaigns')) {
+            $isTravel = self::$p['custom'] === 'travel';
+            $body = $isTravel
+                ? "Hi {{first_name}},\n\nOur festive holiday deals are live: Bali 5N from ₹42,999 and Dubai 4N from ₹38,999 per person, flights included.\n\nReply to this email and we will plan your trip.\n\nTeam {{org_name}}"
+                : "Hi {{first_name}},\n\nBookings for our new tower are open with a festive offer: zero stamp duty and free modular kitchen.\n\nReply to book a site visit this weekend.\n\nTeam {{org_name}}";
+            DB::insert('message_templates', ['organization_id' => $orgId, 'name' => 'Festive offer', 'channel' => 'email', 'subject' => 'A festive offer for you, {{first_name}}', 'body' => $body, 'created_by' => $adminId, 'created_at' => $ts($now - 20 * 86400), 'updated_at' => $ts($now - 20 * 86400)]);
+            DB::insert('message_templates', ['organization_id' => $orgId, 'name' => 'Follow-up reminder', 'channel' => 'whatsapp', 'body' => 'Hi {{first_name}}, just checking in on your enquiry with {{org_name}}. Any questions? Reply here 🙂', 'created_by' => $adminId, 'created_at' => $ts($now - 20 * 86400), 'updated_at' => $ts($now - 20 * 86400)]);
+            $sentAt = $now - 6 * 86400;
+            DB::insert('campaigns', ['organization_id' => $orgId, 'name' => $isTravel ? 'Festive holiday deals' : 'Festive tower launch', 'channel' => 'email', 'subject' => 'A festive offer for you, {{first_name}}', 'body' => $body, 'audience' => json_encode(['entity' => 'leads']), 'status' => 'sent', 'started_at' => $ts($sentAt), 'finished_at' => $ts($sentAt + 900), 'total_recipients' => 112, 'sent_count' => 104, 'failed_count' => 2, 'skipped_count' => 6, 'created_by' => $adminId, 'created_at' => $ts($sentAt - 86400), 'updated_at' => $ts($sentAt + 900)]);
+            DB::insert('campaigns', ['organization_id' => $orgId, 'name' => $isTravel ? 'Summer early-bird (draft)' : 'Weekend site visit invite (draft)', 'channel' => 'email', 'subject' => 'Plan ahead with {{org_name}}', 'body' => $body, 'audience' => json_encode(['entity' => 'leads']), 'status' => 'draft', 'created_by' => $adminId, 'created_at' => $ts($now - 86400), 'updated_at' => $ts($now - 86400)]);
+            $out['campaigns'] = 2;
+        }
+
+        if (self::tableExists('inbox_threads') && $customers) {
+            $n = 0;
+            foreach (array_slice($customers, 0, 6) as $k => $cu) {
+                $t = $now - (6 - $k) * 3 * 3600;
+                $digits = preg_replace('/\D+/', '', $cu['lead']['phone']);
+                $msgs = [
+                    ['outbound', 'Hi ' . explode(' ', $cu['lead']['name'])[0] . ', thanks for booking with us! Sharing the next steps shortly.', $t - 7200],
+                    ['inbound', $k % 2 ? 'Thank you! When will I get the documents?' : 'Great, can we change the date by a week?', $t - 3600],
+                    ['outbound', 'Sure, let me check and get back within the hour.', $t - 1800],
+                ];
+                if ($k < 3) {
+                    $msgs[] = ['inbound', 'Okay, waiting for your update 👍', $t];
+                }
+                foreach ($msgs as [$dir, $text, $at]) {
+                    DB::insert('message_logs', ['organization_id' => $orgId, 'channel' => 'whatsapp', 'direction' => $dir, 'recipient' => $digits, 'body' => $text, 'status' => $dir === 'inbound' ? 'received' : 'read', 'related_type' => 'customer', 'related_id' => $cu['id'], 'user_id' => $dir === 'outbound' ? ($cu['lead']['owner'] ?? $adminId) : null, 'created_at' => $ts($at)]);
+                    $n++;
+                }
+            }
+            $out['messages'] = $n;
+        }
+
         if (self::tableExists('sales_targets')) {
             $n = 0;
             $reps = array_slice($sales, 1);
