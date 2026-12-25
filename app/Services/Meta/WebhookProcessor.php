@@ -18,7 +18,8 @@ use App\Services\Notifier;
  */
 final class WebhookProcessor
 {
-    public const BACKOFF_MINUTES = [1, 5, 30, 120, 360, 720];
+    /** Delay before retry n (after attempt n); MAX_ATTEMPTS attempts = MAX_ATTEMPTS - 1 retries. */
+    public const BACKOFF_MINUTES = [1, 5, 30, 120, 360];
     public const MAX_ATTEMPTS = 6;
 
     public static function verifySignature(string $rawBody, ?string $header): bool
@@ -182,6 +183,12 @@ final class WebhookProcessor
         foreach ($ids as $id) {
             // stuck "processing" rows (crashed worker) are reset to failed first
             DB::query("UPDATE meta_webhook_events SET status = 'failed' WHERE id = ? AND status = 'processing'", [$id]);
+            // A worker died on the last allowed attempt: say so instead of leaving a stale error / retry time.
+            DB::query(
+                "UPDATE meta_webhook_events SET next_attempt_at = NULL, error = 'Interrupted on the final attempt - no retries left. Use Retry in Integration health.'
+                 WHERE id = ? AND status = 'failed' AND attempts >= ?",
+                [$id, self::MAX_ATTEMPTS]
+            );
             $r = self::process((int) $id);
             $out[$r === 'failed' ? 'failed' : 'processed']++;
         }
