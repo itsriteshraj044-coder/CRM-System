@@ -22,6 +22,9 @@ return [
         'sms'           => ['SMS Gateway', 'SMS via HTTP gateway or Twilio', false],
         'import_export' => ['Import / Export', 'CSV / Excel import and export', false],
         'api'           => ['REST API', 'API keys and REST endpoints', false],
+        'sales_docs'    => ['Quotes & Invoices', 'Quotations, invoices, payments and client share links', false],
+        'helpdesk'      => ['Helpdesk & Tickets', 'Customer support tickets with SLA, assignment and replies', false],
+        'targets'       => ['Sales Targets', 'Monthly targets per employee with progress tracking', false],
     ],
 
     // Which feature module gates each permission module (missing = always available)
@@ -29,6 +32,7 @@ return [
         'leads' => 'leads', 'contacts' => 'contacts', 'companies' => 'companies', 'customers' => 'customers',
         'deals' => 'deals', 'pipelines' => 'deals', 'tasks' => 'tasks', 'products' => 'products',
         'reports' => 'reports', 'automation' => 'automation', 'meta' => 'meta_leads', 'api' => 'api',
+        'quotes' => 'sales_docs', 'invoices' => 'sales_docs', 'tickets' => 'helpdesk', 'targets' => 'targets',
     ],
 
     // module => [label, [actions]]
@@ -42,6 +46,10 @@ return [
         'pipelines'    => ['Pipelines', ['manage']],
         'tasks'        => ['Tasks', ['view', 'create', 'edit', 'delete', 'assign']],
         'products'     => ['Products', ['view', 'create', 'edit', 'delete']],
+        'quotes'       => ['Quotations', ['view', 'create', 'edit', 'delete', 'send']],
+        'invoices'     => ['Invoices & Payments', ['view', 'create', 'edit', 'delete', 'send']],
+        'tickets'      => ['Support Tickets', ['view', 'create', 'edit', 'delete', 'assign']],
+        'targets'      => ['Sales Targets', ['view', 'manage']],
         'reports'      => ['Reports', ['view', 'export']],
         'automation'   => ['Automation', ['view', 'create', 'edit', 'delete']],
         'communication' => ['Communication', ['send']],
@@ -67,11 +75,12 @@ return [
         'sales-manager' => ['Sales Manager', 'team', false, [
             'dashboard.view', 'leads.*', 'contacts.*', 'companies.*', 'customers.*', 'deals.*', 'pipelines.manage',
             'tasks.*', 'products.view', 'reports.*', 'communication.send', 'users.view', 'teams.view', 'meta.view', 'automation.view',
+            'quotes.*', 'invoices.*', 'tickets.view', 'targets.*',
         ]],
         'sales-executive' => ['Sales Executive', 'own', false, [
             'dashboard.view', 'leads.view', 'leads.create', 'leads.edit', 'contacts.view', 'contacts.create', 'contacts.edit',
             'companies.view', 'customers.view', 'deals.view', 'deals.create', 'deals.edit', 'tasks.view', 'tasks.create', 'tasks.edit',
-            'products.view', 'communication.send',
+            'products.view', 'communication.send', 'quotes.view', 'quotes.create', 'quotes.edit', 'quotes.send', 'invoices.view', 'targets.view',
         ]],
         'marketing-manager' => ['Marketing Manager', 'all', false, [
             'dashboard.view', 'leads.*', 'contacts.view', 'contacts.export', 'reports.*', 'meta.*', 'automation.*',
@@ -83,7 +92,7 @@ return [
         ]],
         'support-executive' => ['Support Executive', 'own', false, [
             'dashboard.view', 'contacts.view', 'contacts.edit', 'customers.view', 'customers.edit', 'tasks.view',
-            'tasks.create', 'tasks.edit', 'leads.view', 'communication.send',
+            'tasks.create', 'tasks.edit', 'leads.view', 'communication.send', 'tickets.*',
         ]],
     ],
 ];

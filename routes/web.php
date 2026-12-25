@@ -349,5 +349,15 @@ $router->group(['middleware' => ['web']], function ($router) {
         $router->post('/billing/request', [Org\BillingController::class, 'requestChange']);
         $router->get('/billing/invoices/{id}', [Org\BillingController::class, 'invoice']);
         $router->get('/audit-log', [Org\AuditController::class, 'index']);
+
+        // Feature modules: one route file each (quotes/invoices, helpdesk, targets, ...)
+        foreach (glob(BASE_PATH . '/routes/org/*.php') ?: [] as $moduleRoutes) {
+            require $moduleRoutes;
+        }
     });
+
+    // Public pages of feature modules (e.g. a client viewing a shared quotation): web/CSRF, no login
+    foreach (glob(BASE_PATH . '/routes/public/*.php') ?: [] as $publicRoutes) {
+        require $publicRoutes;
+    }
 });

@@ -29,7 +29,7 @@ final class Seeder
             ['Starter', 'starter', 'For small teams getting organised.', 19, 190, 14, 3, 2000, 1024, 1, 3, 1,
                 ['leads', 'contacts', 'companies', 'tasks', 'reports', 'meta_leads', 'email', 'import_export']],
             ['Growth', 'growth', 'For growing sales & marketing teams.', 49, 490, 14, 10, 20000, 5120, 5, 15, 3,
-                ['leads', 'contacts', 'companies', 'customers', 'deals', 'tasks', 'products', 'reports', 'automation', 'meta_leads', 'email', 'whatsapp', 'sms', 'import_export']],
+                ['leads', 'contacts', 'companies', 'customers', 'deals', 'tasks', 'products', 'reports', 'automation', 'meta_leads', 'email', 'whatsapp', 'sms', 'import_export', 'sales_docs', 'helpdesk', 'targets']],
             ['Business', 'business', 'Advanced automation, API and unlimited pipelines.', 99, 990, 14, 30, 100000, 20480, 20, 50, null, $all],
             ['Enterprise', 'enterprise', 'Unlimited everything with priority support.', 249, 2490, 30, null, null, 102400, null, null, null, $all],
         ];
