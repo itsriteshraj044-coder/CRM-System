@@ -267,6 +267,44 @@ final class DemoData
             $out['tickets'] = $n;
         }
 
+        if (self::tableExists('sales_documents') && $customers) {
+            $made = ['quotes' => 0, 'invoices' => 0];
+            $plan = [
+                ['quote', 'draft'], ['quote', 'sent'], ['quote', 'sent'], ['quote', 'accepted'], ['quote', 'declined'], ['quote', 'sent'],
+                ['invoice', 'sent'], ['invoice', 'paid'], ['invoice', 'paid'], ['invoice', 'partially_paid'], ['invoice', 'sent'], ['invoice', 'paid'],
+            ];
+            foreach ($plan as $i => [$type, $status]) {
+                $cu = $customers[$i % count($customers)];
+                $product = $pick($products);
+                $issued = $now - mt_rand(2, 50) * 86400;
+                $calc = SalesDocs::computeLines([
+                    ['product_id' => $product['id'], 'description' => $product['name'] . ' – booking amount', 'quantity' => 1, 'unit_price' => round((float) $product['price'] * 0.1, -3), 'discount_pct' => $pick([0, 0, 2, 5]), 'tax_pct' => 18],
+                    ['description' => 'Registration & legal charges', 'quantity' => 1, 'unit_price' => mt_rand(25, 60) * 1000, 'tax_pct' => 18],
+                    ['description' => 'Club house membership', 'quantity' => 1, 'unit_price' => 150000, 'tax_pct' => 18],
+                ]);
+                $t = $calc['totals'];
+                $docId = DB::insert('sales_documents', [
+                    'organization_id' => $orgId, 'type' => $type, 'number' => SalesDocs::nextNumber($type), 'status' => $status === 'partially_paid' || $status === 'paid' ? 'sent' : $status,
+                    'customer_id' => $cu['id'], 'owner_id' => $cu['lead']['owner'] ?? $adminId, 'issue_date' => gmdate('Y-m-d', $issued),
+                    'due_date' => $type === 'invoice' ? gmdate('Y-m-d', $issued + 14 * 86400) : null,
+                    'valid_until' => $type === 'quote' ? gmdate('Y-m-d', $issued + 30 * 86400) : null, 'currency' => 'INR',
+                    'subtotal' => $t['subtotal'], 'discount_total' => $t['discount_total'], 'tax_total' => $t['tax_total'], 'total' => $t['total'], 'amount_paid' => 0,
+                    'notes' => 'Thank you for choosing Skyline Realty.', 'terms' => SalesDocs::defaultTerms($type), 'public_token' => SalesDocs::token(),
+                    'sent_at' => $status !== 'draft' ? $ts($issued + 3600) : null, 'accepted_at' => $status === 'accepted' ? $ts($issued + 3 * 86400) : null,
+                    'declined_at' => $status === 'declined' ? $ts($issued + 4 * 86400) : null,
+                    'created_by' => $adminId, 'created_at' => $ts($issued), 'updated_at' => $ts($issued),
+                ]);
+                SalesDocs::saveItems($docId, $calc['items']);
+                if ($type === 'invoice' && in_array($status, ['paid', 'partially_paid'], true)) {
+                    $amount = $status === 'paid' ? $t['total'] : round($t['total'] * 0.4, 2);
+                    DB::insert('payments', ['organization_id' => $orgId, 'document_id' => $docId, 'amount' => $amount, 'paid_at' => gmdate('Y-m-d', min($issued + 5 * 86400, $now)), 'method' => $pick(['bank_transfer', 'upi', 'cheque']), 'reference' => 'TXN' . mt_rand(100000, 999999), 'created_by' => $adminId, 'created_at' => $ts(min($issued + 5 * 86400, $now))]);
+                    SalesDocs::refreshPayments($docId);
+                }
+                $made[$type === 'quote' ? 'quotes' : 'invoices']++;
+            }
+            $out += $made;
+        }
+
         if (self::tableExists('sales_targets')) {
             $n = 0;
             $reps = array_slice($sales, 1);
