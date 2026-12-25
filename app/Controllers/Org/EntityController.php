@@ -73,6 +73,21 @@ abstract class EntityController extends Controller
         return '';
     }
 
+    /**
+     * SQL fragment + params limiting related rows to owners the viewer may see (data scope own/team/all),
+     * e.g. [' AND d.owner_id IN (?,?)', [3, 7]]. Empty for unrestricted roles.
+     */
+    protected static function ownerScope(string $col, bool $includeUnassigned = false): array
+    {
+        $ids = \App\Core\Auth::visibleUserIds();
+        if (!$ids) {
+            return ['', []];
+        }
+        $col = DB::ident($col);
+        $in = $col . ' IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+        return [' AND (' . $in . ($includeUnassigned ? " OR $col IS NULL" : '') . ')', $ids];
+    }
+
     protected function afterCreate(int $id, array $data): void
     {
     }

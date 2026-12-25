@@ -100,9 +100,11 @@ final class CompanyController extends EntityController
     protected function related(array $r): string
     {
         $org = Tenant::id();
+        [$cs, $cp] = self::ownerScope('owner_id');
+        [$ds, $dp] = self::ownerScope('d.owner_id');
         return \App\Core\View::partial('org/entity/_related', [
-            'contacts' => DB::select('SELECT id, first_name, last_name, email, job_title FROM contacts WHERE organization_id = ? AND company_id = ? AND deleted_at IS NULL ORDER BY first_name LIMIT 50', [$org, $r['id']]),
-            'deals' => DB::select('SELECT d.id, d.title, d.value, d.status, s.name AS stage FROM deals d JOIN pipeline_stages s ON s.id = d.stage_id WHERE d.organization_id = ? AND d.company_id = ? AND d.deleted_at IS NULL ORDER BY d.created_at DESC LIMIT 20', [$org, $r['id']]),
+            'contacts' => DB::select('SELECT id, first_name, last_name, email, job_title FROM contacts WHERE organization_id = ? AND company_id = ? AND deleted_at IS NULL' . $cs . ' ORDER BY first_name LIMIT 50', [$org, $r['id'], ...$cp]),
+            'deals' => DB::select('SELECT d.id, d.title, d.value, d.status, s.name AS stage FROM deals d JOIN pipeline_stages s ON s.id = d.stage_id WHERE d.organization_id = ? AND d.company_id = ? AND d.deleted_at IS NULL' . $ds . ' ORDER BY d.created_at DESC LIMIT 20', [$org, $r['id'], ...$dp]),
             'addContactUrl' => can('contacts.create') ? '/contacts/create?company_id=' . $r['id'] : null,
         ]);
     }

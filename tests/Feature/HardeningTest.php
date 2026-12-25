@@ -88,4 +88,20 @@ return [
         Assert::contains('public mail server', $r->body, 'loopback SMTP host refused before connecting');
         Assert::true(!App\Core\Http::isPublicIp('10.1.2.3') && App\Core\Http::isPublicIp('8.8.8.8'));
     },
+    'related lists on a contact respect the viewer data scope' => function (TestClient $c, array $fx) {
+        $org = $fx['orgA'];
+        $pipe = (int) DB::value('SELECT id FROM pipelines WHERE organization_id = ? ORDER BY id LIMIT 1', [$org]);
+        $stage = (int) DB::value('SELECT id FROM pipeline_stages WHERE pipeline_id = ? ORDER BY position LIMIT 1', [$pipe]);
+        $contact = DB::insert('contacts', ['organization_id' => $org, 'first_name' => 'Shared', 'last_name' => 'Contact', 'owner_id' => $fx['salesA'], 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        foreach ([[$fx['salesA'], 'Mine Visible Deal'], [$fx['salesA2'], 'Hidden Colleague Deal']] as [$owner, $title]) {
+            DB::insert('deals', ['organization_id' => $org, 'pipeline_id' => $pipe, 'stage_id' => $stage, 'title' => $title, 'owner_id' => $owner, 'contact_id' => $contact, 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        }
+        $c->loginAs($fx['salesA']);
+        $r = $c->get('/contacts/' . $contact);
+        Assert::status(200, $r);
+        Assert::contains('Mine Visible Deal', $r->body);
+        Assert::notContains('Hidden Colleague Deal', $r->body, 'own-scope user must not see a colleague deal via the contact');
+        $c->loginAs($fx['adminA']);
+        Assert::contains('Hidden Colleague Deal', $c->get('/contacts/' . $contact)->body, 'admin still sees everything');
+    },
 ];

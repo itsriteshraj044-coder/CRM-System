@@ -131,8 +131,10 @@ final class ContactController extends EntityController
 
     protected function related(array $r): string
     {
-        $deals = DB::select('SELECT d.id, d.title, d.value, d.status, s.name AS stage FROM deals d JOIN pipeline_stages s ON s.id = d.stage_id WHERE d.organization_id = ? AND d.contact_id = ? AND d.deleted_at IS NULL ORDER BY d.created_at DESC LIMIT 20', [Tenant::id(), $r['id']]);
-        $leads = DB::select('SELECT id, full_name, created_at FROM leads WHERE organization_id = ? AND contact_id = ? AND deleted_at IS NULL LIMIT 10', [Tenant::id(), $r['id']]);
+        [$ds, $dp] = self::ownerScope('d.owner_id');
+        [$ls, $lp] = self::ownerScope('owner_id', can('leads.assign'));
+        $deals = DB::select('SELECT d.id, d.title, d.value, d.status, s.name AS stage FROM deals d JOIN pipeline_stages s ON s.id = d.stage_id WHERE d.organization_id = ? AND d.contact_id = ? AND d.deleted_at IS NULL' . $ds . ' ORDER BY d.created_at DESC LIMIT 20', [Tenant::id(), $r['id'], ...$dp]);
+        $leads = DB::select('SELECT id, full_name, created_at FROM leads WHERE organization_id = ? AND contact_id = ? AND deleted_at IS NULL' . $ls . ' LIMIT 10', [Tenant::id(), $r['id'], ...$lp]);
         return \App\Core\View::partial('org/entity/_related', ['deals' => $deals, 'leads' => $leads]);
     }
 }
