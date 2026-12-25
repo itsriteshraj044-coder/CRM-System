@@ -171,6 +171,9 @@ final class DB
         return implode('.', array_map(fn ($p) => "`$p`", explode('.', $name)));
     }
 
+    /** @var callable[] side effects waiting for the outermost DB::transaction() to commit */
+    private static array $afterCommit = [];
+
     public static function transaction(callable $fn): mixed
     {
         $pdo = self::pdo();
@@ -181,11 +184,30 @@ final class DB
         try {
             $result = $fn();
             $pdo->commit();
-            return $result;
         } catch (\Throwable $e) {
             $pdo->rollBack();
+            self::$afterCommit = [];
             throw $e;
         }
+        $callbacks = self::$afterCommit;
+        self::$afterCommit = [];
+        foreach ($callbacks as $cb) {
+            $cb();
+        }
+        return $result;
+    }
+
+    /**
+     * Runs $fn once the current transaction has committed (immediately when none is open). Use it for side
+     * effects that must not happen if the data is rolled back: automations, emails, outgoing webhooks.
+     */
+    public static function afterCommit(callable $fn): void
+    {
+        if (self::pdo()->inTransaction()) {
+            self::$afterCommit[] = $fn;
+            return;
+        }
+        $fn();
     }
 
     public static function table(string $table, ?string $alias = null): QueryBuilder

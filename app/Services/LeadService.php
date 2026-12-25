@@ -296,7 +296,8 @@ final class LeadService
             Activity::log('lead', $leadId, 'converted', 'Converted to customer' . ($dealId ? ' with a new deal' : ''), null, ['customer_id' => $customerId, 'contact_id' => $contactId, 'deal_id' => $dealId]);
             Activity::log('customer', $customerId, 'created', 'Customer created from lead #' . $leadId);
             Audit::log('lead.converted', 'lead', $leadId, 'Converted lead to customer #' . $customerId);
-            Automation::fire('lead.converted', 'lead', $leadId);
+            // Workflows send emails / webhooks: only once the customer, contact and deal really exist.
+            DB::afterCommit(fn () => Automation::fire('lead.converted', 'lead', $leadId));
             return ['contact_id' => $contactId, 'customer_id' => $customerId, 'company_id' => $companyId, 'deal_id' => $dealId];
         });
     }

@@ -143,4 +143,29 @@ return [
         Assert::status(403, $c->get("/records/contact/$contact/privacy-export"), 'view-only user cannot download the dossier');
         Assert::status(403, $c->get('/settings/data-export'), 'full org export is admin-only');
     },
+    'side effects registered with afterCommit run only after a successful commit' => function (TestClient $c, array $fx) {
+        $ran = [];
+        DB::transaction(function () use (&$ran) {
+            DB::afterCommit(function () use (&$ran) { $ran[] = 'ok'; });
+            Assert::equals([], $ran, 'not yet: still inside the transaction');
+        });
+        Assert::equals(['ok'], $ran, 'ran after commit');
+        try {
+            DB::transaction(function () use (&$ran) {
+                DB::afterCommit(function () use (&$ran) { $ran[] = 'rolled-back'; });
+                throw new RuntimeException('boom');
+            });
+        } catch (RuntimeException) {
+        }
+        DB::transaction(fn () => null);
+        Assert::equals(['ok'], $ran, 'discarded on rollback, never leaks into the next transaction');
+    },
+    'lead.converted workflows still run (after the conversion is committed)' => function (TestClient $c, array $fx) {
+        $org = $fx['orgA'];
+        $wf = DB::insert('automation_workflows', ['organization_id' => $org, 'name' => 'Hard convert note', 'trigger_event' => 'lead.converted', 'actions' => json_encode([['type' => 'add_note', 'body' => 'Converted-by-automation']]), 'is_active' => 1, 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        $lead = DB::insert('leads', ['organization_id' => $org, 'full_name' => 'Convert Me', 'owner_id' => $fx['adminA'], 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        App\Core\Tenant::run($org, fn () => App\Services\LeadService::convert($lead));
+        Assert::true((bool) DB::value("SELECT id FROM notes WHERE organization_id = ? AND notable_type = 'lead' AND notable_id = ? AND body = 'Converted-by-automation'", [$org, $lead]), 'workflow ran');
+        DB::query('DELETE FROM automation_workflows WHERE id = ?', [$wf]);
+    },
 ];
