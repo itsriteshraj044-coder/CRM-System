@@ -72,7 +72,7 @@ final class SettingsController extends Controller
         $d = $this->validate($request, ['custom_crm_name' => 'nullable|max:120', 'primary_color' => 'nullable|color']);
         $org = Tenant::org();
         $update = ['custom_crm_name' => $d['custom_crm_name'] ?? null, 'primary_color' => $d['primary_color'] ?? null, 'updated_at' => DB::now()];
-        $img = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
+        $img = Uploads::BRANDING_IMAGES; // no SVG (script-capable)
         if ($f = $request->file('logo')) {
             $up = Uploads::store($f, 'branding', $img, 2);
             Uploads::delete($org['logo_path']);

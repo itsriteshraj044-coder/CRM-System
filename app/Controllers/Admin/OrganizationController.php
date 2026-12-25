@@ -279,7 +279,7 @@ final class OrganizationController extends AdminController
         $org = $this->find($id);
         $data = $this->validate($request, ['custom_crm_name' => 'nullable|max:120', 'primary_color' => 'nullable|color']);
         $update = ['custom_crm_name' => $data['custom_crm_name'] ?? null, 'primary_color' => $data['primary_color'] ?? null, 'updated_at' => DB::now()];
-        $images = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
+        $images = Uploads::BRANDING_IMAGES; // no SVG (script-capable) and no GIF
         if ($f = $request->file('logo')) {
             $up = Uploads::store($f, 'branding', $images, 2);
             Uploads::delete($org['logo_path']);

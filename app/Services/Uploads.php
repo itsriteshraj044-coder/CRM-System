@@ -23,8 +23,13 @@ final class Uploads
         'csv' => ['text/csv', 'text/plain', 'application/csv', 'application/vnd.ms-excel', 'text/x-csv'],
         'txt' => ['text/plain'], 'zip' => ['application/zip', 'application/x-zip-compressed'],
         'png' => ['image/png'], 'jpg' => ['image/jpeg'], 'jpeg' => ['image/jpeg'], 'gif' => ['image/gif'], 'webp' => ['image/webp'],
-        'ico' => ['image/x-icon', 'image/vnd.microsoft.icon', 'image/ico'], 'svg' => ['image/svg+xml'],
+        'ico' => ['image/x-icon', 'image/vnd.microsoft.icon', 'image/ico'],
+        // SVG is deliberately absent: it can carry script, so it is never accepted as an upload.
+        // Old SVG logos stored before this rule are still served by MediaController under a sandbox CSP.
     ];
+
+    /** Logo / favicon formats (favicons may also be .ico). */
+    public const BRANDING_IMAGES = ['png', 'jpg', 'jpeg', 'webp'];
 
     /**
      * @param array $file   $_FILES entry
@@ -49,18 +54,14 @@ final class Uploads
         $original = basename(str_replace('\\', '/', (string) $file['name']));
         $ext = strtolower(pathinfo($original, PATHINFO_EXTENSION));
         $allowed ??= Config::get('app.uploads.allowed');
-        if (!in_array($ext, $allowed, true) || !isset(self::MIME[$ext])) {
-            throw new HttpException(422, 'File type .' . $ext . ' is not allowed. Allowed: ' . implode(', ', $allowed));
+        $allowed = array_values(array_filter($allowed, fn ($x) => isset(self::MIME[$x])));
+        if (!in_array($ext, $allowed, true)) {
+            throw new HttpException(422, ($ext === 'svg' ? 'SVG images are not accepted (they can contain scripts). ' : 'File type .' . $ext . ' is not allowed. ')
+                . 'Allowed: ' . implode(', ', $allowed));
         }
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($file['tmp_name']) ?: 'application/octet-stream';
         if (!in_array($mime, self::MIME[$ext], true)) {
             throw new HttpException(422, 'The file content does not match its extension.');
-        }
-        if ($ext === 'svg') {
-            $svg = (string) file_get_contents($file['tmp_name']);
-            if (preg_match('/<script|on\w+\s*=|javascript:|<foreignObject/i', $svg)) {
-                throw new HttpException(422, 'SVG files with scripts are not allowed.');
-            }
         }
         $dir = trim(preg_replace('#[^A-Za-z0-9/_-]#', '', $dir), '/');
         $abs = BASE_PATH . '/storage/uploads/' . $dir;

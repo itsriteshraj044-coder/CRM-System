@@ -181,9 +181,9 @@ $base = '/admin/organizations/' . $oid;
       <div class="form-grid">
         <div class="field"><label>CRM display name</label><input name="custom_crm_name" value="<?= e($org['custom_crm_name']) ?>" placeholder="<?= e($org['name']) ?>"></div>
         <div class="field"><label>Primary colour</label><div class="flex"><input type="color" name="primary_color" value="<?= e($org['primary_color'] ?: '#4f46e5') ?>"><span class="small subtle">Leave unchanged to keep the platform colour</span></div><?= error_for('primary_color') ?></div>
-        <div class="field"><label>Logo</label><input type="file" name="logo" accept=".png,.jpg,.jpeg,.gif,.webp,.svg">
+        <div class="field"><label>Logo</label><input type="file" name="logo" accept=".png,.jpg,.jpeg,.webp">
           <?php if ($org['logo_path']): ?><div class="flex mt-1"><img src="<?= e(url('media/' . $org['logo_path'])) ?>" alt="" style="height:32px;background:#0f1222;padding:4px;border-radius:6px"><label class="check small" style="margin:0"><input type="checkbox" name="remove_logo" value="1"> Remove</label></div><?php endif; ?></div>
-        <div class="field"><label>Favicon</label><input type="file" name="favicon" accept=".png,.ico,.svg">
+        <div class="field"><label>Favicon</label><input type="file" name="favicon" accept=".png,.ico,.jpg,.jpeg,.webp">
           <?php if ($org['favicon_path']): ?><div class="flex mt-1"><img src="<?= e(url('media/' . $org['favicon_path'])) ?>" alt="" style="height:24px"><label class="check small" style="margin:0"><input type="checkbox" name="remove_favicon" value="1"> Remove</label></div><?php endif; ?></div>
       </div>
     </div>

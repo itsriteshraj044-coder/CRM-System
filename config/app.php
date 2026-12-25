@@ -29,7 +29,7 @@ return [
     'uploads' => [
         'max_size_mb' => (int) Env::get('UPLOAD_MAX_MB', 10),
         'allowed'     => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'csv', 'txt', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'ppt', 'pptx', 'zip'],
-        'images'      => ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'svg'],
+        'images'      => ['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico'], // never svg
     ],
 
     // Secret used by cron.php when called over HTTP (Hostinger "URL" cron jobs).

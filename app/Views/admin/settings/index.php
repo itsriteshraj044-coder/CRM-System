@@ -10,9 +10,9 @@
       <div class="field"><label class="req">Primary colour</label><input type="color" name="primary_color" value="<?= e($branding['primary_color']) ?>"><?= error_for('primary_color') ?></div>
       <div class="field"><label>Support email</label><input type="email" name="support_email" value="<?= e($branding['support_email']) ?>"></div>
       <div></div>
-      <div class="field"><label>Logo</label><input type="file" name="logo" accept=".png,.jpg,.jpeg,.gif,.webp,.svg">
+      <div class="field"><label>Logo</label><input type="file" name="logo" accept=".png,.jpg,.jpeg,.webp">
         <?php if ($branding['logo']): ?><div class="flex mt-1"><img src="<?= e(url('media/' . $branding['logo'])) ?>" alt="" style="height:32px;background:#0f1222;padding:4px;border-radius:6px"><label class="check small" style="margin:0"><input type="checkbox" name="remove_logo" value="1"> Remove</label></div><?php endif; ?></div>
-      <div class="field"><label>Favicon</label><input type="file" name="favicon" accept=".png,.ico,.svg">
+      <div class="field"><label>Favicon</label><input type="file" name="favicon" accept=".png,.ico,.jpg,.jpeg,.webp">
         <?php if ($branding['favicon']): ?><div class="flex mt-1"><img src="<?= e(url('media/' . $branding['favicon'])) ?>" alt="" style="height:24px"><label class="check small" style="margin:0"><input type="checkbox" name="remove_favicon" value="1"> Remove</label></div><?php endif; ?></div>
     </div></div>
     <div class="card-foot form-actions"><button class="btn btn-primary" type="submit">Save branding</button></div>

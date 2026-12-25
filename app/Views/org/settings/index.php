@@ -58,10 +58,10 @@ $formUrl = $webformKey ? url('/f/' . $webformKey) : null;
       <div class="field"><label>Brand colour</label><div class="flex"><input type="color" name="primary_color" value="<?= e($org['primary_color'] ?: '#4f46e5') ?>"><span class="small subtle">Buttons, links and highlights</span></div><?= error_for('primary_color') ?></div>
       <div class="field"><label>Logo</label>
         <?php if ($org['logo_path']): ?><div class="flex mb-1"><img src="<?= e(url('media/' . $org['logo_path'])) ?>" alt="Logo" style="height:36px;max-width:180px;background:#0f1222;padding:4px;border-radius:6px"><label class="check" style="margin:0"><input type="checkbox" name="remove_logo" value="1"> Remove</label></div><?php endif; ?>
-        <input type="file" name="logo" accept=".png,.jpg,.jpeg,.webp,.svg"><div class="field-help">PNG/JPG/WebP/SVG, max 2 MB. Shown on a dark sidebar.</div></div>
+        <input type="file" name="logo" accept=".png,.jpg,.jpeg,.webp"><div class="field-help">PNG/JPG/WebP, max 2 MB (SVG is not accepted). Shown on a dark sidebar.</div></div>
       <div class="field"><label>Favicon</label>
         <?php if ($org['favicon_path']): ?><div class="flex mb-1"><img src="<?= e(url('media/' . $org['favicon_path'])) ?>" alt="Favicon" style="height:24px"><label class="check" style="margin:0"><input type="checkbox" name="remove_favicon" value="1"> Remove</label></div><?php endif; ?>
-        <input type="file" name="favicon" accept=".png,.ico,.svg,.webp"><div class="field-help">Square PNG/ICO, max 1 MB.</div></div>
+        <input type="file" name="favicon" accept=".png,.ico,.jpg,.jpeg,.webp"><div class="field-help">Square PNG/ICO/JPG/WebP, max 1 MB.</div></div>
     </div>
     <p class="small muted">Branded login page: <code><?= e(url('/o/' . $org['slug'] . '/login')) ?></code></p>
     </div>

@@ -35,7 +35,7 @@ final class SettingsController extends AdminController
         Settings::setPlatform('branding.name', $data['name']);
         Settings::setPlatform('branding.primary_color', $data['primary_color']);
         Settings::setPlatform('branding.support_email', (string) ($data['support_email'] ?? ''));
-        $images = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'];
+        $images = Uploads::BRANDING_IMAGES; // no SVG (script-capable) and no GIF
         foreach (['logo' => [$images, 2], 'favicon' => [[...$images, 'ico'], 1]] as $key => [$ext, $mb]) {
             if ($f = $request->file($key)) {
                 $up = Uploads::store($f, 'branding', $ext, $mb);
