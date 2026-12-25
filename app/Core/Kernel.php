@@ -125,6 +125,31 @@ final class Kernel
         if ($request->isSecure()) {
             $response->headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
         }
+        // HTML pages get the app-wide CSP unless the controller already set a stricter one (media, previews).
+        $hasCsp = false;
+        foreach (array_keys($response->headers) as $h) {
+            $hasCsp = $hasCsp || strcasecmp((string) $h, 'Content-Security-Policy') === 0;
+        }
+        if (!$hasCsp && str_contains(strtolower((string) ($response->headers['Content-Type'] ?? '')), 'text/html')) {
+            $response->headers['Content-Security-Policy'] = self::CSP;
+        }
         return $response;
     }
+
+    /**
+     * Content-Security-Policy for HTML responses. Works with the app as built: inline <script> blocks and
+     * style attributes ('unsafe-inline'), Chart.js / Lucide served locally, Google Fonts, data:/blob: images
+     * (signature pads, generated favicons), Razorpay Checkout on public invoice pages and the Stripe Checkout
+     * redirect after a form post. It still blocks plugins, foreign <base>, framing by other sites, posting
+     * forms to other origins and loading scripts from any other host.
+     */
+    public const CSP = "default-src 'self'; "
+        . "script-src 'self' 'unsafe-inline' https://checkout.razorpay.com; "
+        . "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        . "font-src 'self' https://fonts.gstatic.com data:; "
+        . "img-src 'self' data: blob: https:; "
+        . "connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com; "
+        . "frame-src 'self' https://api.razorpay.com https://checkout.razorpay.com; "
+        . "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; "
+        . "form-action 'self' https://checkout.stripe.com https://api.razorpay.com";
 }
