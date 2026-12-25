@@ -17,7 +17,8 @@ $router->group(['middleware' => ['throttle:120,60']], function ($router) {
 });
 $router->group(['middleware' => ['throttle:30,60']], function ($router) {
     $router->post('/portal/{slug:[a-z0-9-]+}/login', [PortalController::class, 'sendLink']);
-    $router->get('/portal/{slug:[a-z0-9-]+}/auth/{token:[A-Za-z0-9]+}', [PortalController::class, 'auth']);
+    $router->get('/portal/{slug:[a-z0-9-]+}/auth/{token:[A-Za-z0-9]+}', [PortalController::class, 'confirm']);
+    $router->post('/portal/{slug:[a-z0-9-]+}/auth/{token:[A-Za-z0-9]+}', [PortalController::class, 'auth']);
     $router->post('/portal/{slug:[a-z0-9-]+}/tickets', [PortalController::class, 'storeTicket']);
     $router->post('/portal/{slug:[a-z0-9-]+}/tickets/{ticket}/reply', [PortalController::class, 'reply']);
 });

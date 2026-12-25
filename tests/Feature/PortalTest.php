@@ -88,7 +88,7 @@ $portalLogin = function (TestClient $c, string $slug, string $email) use ($porta
     $c->logout();
     [, $token] = $portalRequestLink($c, $slug, $email);
     Assert::true($token !== null, "sign-in link emailed to $email");
-    Assert::redirectTo('/portal/' . $slug . '/home', $c->get('/portal/' . $slug . '/auth/' . $token));
+    Assert::redirectTo('/portal/' . $slug . '/home', $c->post('/portal/' . $slug . '/auth/' . $token));
     return $token;
 };
 
@@ -182,7 +182,10 @@ return [
         $d = $portalSeed($fx);
         $slug = $d['slugA'];
         [, $token] = $portalRequestLink($c, $slug, 'portal.client@example.test');
-        Assert::redirectTo('/portal/' . $slug . '/home', $c->get('/portal/' . $slug . '/auth/' . $token));
+        $landing = $c->get('/portal/' . $slug . '/auth/' . $token); // a link scanner's GET must not use up the token
+        Assert::status(200, $landing);
+        Assert::contains('Continue', $landing->body);
+        Assert::redirectTo('/portal/' . $slug . '/home', $c->post('/portal/' . $slug . '/auth/' . $token));
         $identity = App\Core\Session::get(Portal::SESSION_KEY);
         Assert::equals($fx['orgA'], (int) $identity['org_id']);
         Assert::equals('portal.client@example.test', $identity['email']);
@@ -192,28 +195,28 @@ return [
 
         // Second use (new browser) fails
         $c->logout();
-        Assert::redirectTo('/portal/' . $slug, $c->get('/portal/' . $slug . '/auth/' . $token));
+        Assert::redirectTo('/portal/' . $slug, $c->post('/portal/' . $slug . '/auth/' . $token));
         Assert::true(App\Core\Session::get(Portal::SESSION_KEY) === null, 'no identity after reuse');
         Assert::redirectTo('/portal/' . $slug, $c->get('/portal/' . $slug . '/home'));
 
         // Expired link fails
         [, $token2] = $portalRequestLink($c, $slug, 'portal.client@example.test');
         DB::query('UPDATE portal_login_tokens SET expires_at = ? WHERE token_hash = ?', [gmdate('Y-m-d H:i:s', time() - 60), hash('sha256', $token2)]);
-        Assert::redirectTo('/portal/' . $slug, $c->get('/portal/' . $slug . '/auth/' . $token2));
+        Assert::redirectTo('/portal/' . $slug, $c->post('/portal/' . $slug . '/auth/' . $token2));
         Assert::redirectTo('/portal/' . $slug, $c->get('/portal/' . $slug . '/home'));
         // Garbage token
-        Assert::redirectTo('/portal/' . $slug, $c->get('/portal/' . $slug . '/auth/' . str_repeat('ab', 32)));
+        Assert::redirectTo('/portal/' . $slug, $c->post('/portal/' . $slug . '/auth/' . str_repeat('ab', 32)));
 
         // Absolute session lifetime
         [, $token3] = $portalRequestLink($c, $slug, 'portal.client@example.test');
-        $c->get('/portal/' . $slug . '/auth/' . $token3);
+        $c->post('/portal/' . $slug . '/auth/' . $token3);
         $id = App\Core\Session::get(Portal::SESSION_KEY);
         $id['started_at'] = time() - Portal::SESSION_TTL - 5;
         App\Core\Session::put(Portal::SESSION_KEY, $id);
         Assert::redirectTo('/portal/' . $slug, $c->get('/portal/' . $slug . '/home'), 'expired portal session');
 
         // Logout
-        $c->get('/portal/' . $slug . '/auth/' . $portalRequestLink($c, $slug, 'portal.client@example.test')[1]);
+        $c->post('/portal/' . $slug . '/auth/' . $portalRequestLink($c, $slug, 'portal.client@example.test')[1]);
         Assert::status(200, $c->get('/portal/' . $slug . '/home'));
         Assert::redirectTo('/portal/' . $slug, $c->post('/portal/' . $slug . '/logout'));
         Assert::redirectTo('/portal/' . $slug, $c->get('/portal/' . $slug . '/home'));
@@ -262,11 +265,11 @@ return [
     'an org A link or session cannot be used on the org B portal' => function (TestClient $c, array $fx) use ($portalSeed, $portalRequestLink) {
         $d = $portalSeed($fx);
         [, $token] = $portalRequestLink($c, $d['slugA'], 'portal.client@example.test');
-        Assert::redirectTo('/portal/' . $d['slugB'], $c->get('/portal/' . $d['slugB'] . '/auth/' . $token));
+        Assert::redirectTo('/portal/' . $d['slugB'], $c->post('/portal/' . $d['slugB'] . '/auth/' . $token));
         Assert::true(App\Core\Session::get(Portal::SESSION_KEY) === null, 'no identity');
         Assert::true(DB::value('SELECT used_at FROM portal_login_tokens WHERE token_hash = ?', [hash('sha256', $token)]) === null, 'token not consumed by the wrong org');
         // Still valid on its own organization
-        Assert::redirectTo('/portal/' . $d['slugA'] . '/home', $c->get('/portal/' . $d['slugA'] . '/auth/' . $token));
+        Assert::redirectTo('/portal/' . $d['slugA'] . '/home', $c->post('/portal/' . $d['slugA'] . '/auth/' . $token));
         // ...but that session does not open org B
         Assert::redirectTo('/portal/' . $d['slugB'], $c->get('/portal/' . $d['slugB'] . '/home'));
         Assert::status(200, $c->get('/portal/' . $d['slugB']), 'org B shows its login page');

@@ -107,6 +107,14 @@ final class PortalController extends Controller
         });
     }
 
+    /** GET of the emailed link: only shows a "Continue" button (link scanners must not consume the token). */
+    public function confirm(Request $request, int|string $slug, int|string $token): Response
+    {
+        return $this->inOrg($slug, function (array $org, int $orgId, array $settings) use ($token) {
+            return $this->page('portal/continue', $org, $settings, ['title' => 'Sign in', 'token' => (string) $token]);
+        });
+    }
+
     public function auth(Request $request, int|string $slug, int|string $token): Response
     {
         return $this->inOrg($slug, function (array $org, int $orgId) use ($token) {
