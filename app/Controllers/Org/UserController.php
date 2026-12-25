@@ -99,7 +99,7 @@ final class UserController extends Controller
     {
         Auth::authorize('users.edit');
         $u = User::findOrFail($id);
-        return $this->view('org/users/form', ['title' => 'Edit ' . $u['name'], 'u' => $u, 'roles' => $this->roles(true), 'teams' => $this->teams()]);
+        return $this->view('org/users/form', ['title' => 'Edit ' . $u['name'], 'u' => $u, 'roles' => $this->roles(true, (int) $u['role_id']), 'teams' => $this->teams()]);
     }
 
     public function update(Request $request, int $id): Response
@@ -121,6 +121,8 @@ final class UserController extends Controller
             $data['status'] = 'active';
             if (!Auth::isOrgAdmin()) {
                 $data['role_id'] = $u['role_id'];
+                // Moving yourself into another team would widen a team-scoped role's visibility.
+                $data['team_id'] = $u['team_id'] === null ? null : (int) $u['team_id'];
             }
         }
         if ($data['status'] === 'inactive' && $u['status'] === 'active') {
@@ -152,6 +154,9 @@ final class UserController extends Controller
         if (self::isAdminUser($u) && !Auth::isOrgAdmin()) {
             throw new HttpException(403, 'Only organization admins can remove an admin.');
         }
+        if (!self::roleWithinMine((int) $u['role_id'])) {
+            throw new HttpException(403, 'You cannot remove an employee whose role has more access than yours.');
+        }
         $to = TenantGuard::id('users', $request->input('reassign_to'), 'reassign_to', 'Reassignment user');
         if ($to === $id) {
             $to = null;
@@ -181,6 +186,9 @@ final class UserController extends Controller
         $changingRole = !$existing || (int) $existing['role_id'] !== $data['role_id'];
         if ($isAdminRole && $changingRole && !Auth::isOrgAdmin()) {
             throw new ValidationException(['role_id' => 'Only organization admins can grant the admin role.'], $request->all());
+        }
+        if ($changingRole && !$isAdminRole && !self::roleWithinMine($data['role_id'])) {
+            throw new ValidationException(['role_id' => 'You can only assign roles whose permissions and data scope do not exceed your own.'], $request->all());
         }
         if ($existing && $changingRole && !Auth::isOrgAdmin()) {
             $wasAdmin = (int) DB::value('SELECT is_admin FROM roles WHERE id = ? AND organization_id = ?', [$existing['role_id'], Tenant::id()]);
@@ -214,12 +222,41 @@ final class UserController extends Controller
         if (self::isAdminUser($u) && !Auth::isOrgAdmin() && ($changesCredentials || $data['status'] !== $u['status'])) {
             throw new HttpException(403, 'Only organization admins can change an admin\'s email, password or status.');
         }
+        if (!self::roleWithinMine((int) $u['role_id']) && ($changesCredentials || $data['status'] !== $u['status'])) {
+            throw new HttpException(403, 'You cannot change the email, password or status of an employee whose role has more access than yours.');
+        }
     }
 
-    private function roles(bool $assignable = false): array
+    /**
+     * RBAC ceiling for non-admins: a role is "within" the current user's when it is not an admin role, every
+     * permission it grants is also granted to the current user's role, and its data scope is not wider.
+     */
+    private static function roleWithinMine(int $roleId): bool
+    {
+        if (Auth::isOrgAdmin()) {
+            return true;
+        }
+        $role = DB::first('SELECT id, is_admin, data_scope FROM roles WHERE id = ? AND organization_id = ?', [$roleId, Tenant::id()]);
+        $mine = Auth::role();
+        if (!$role || !$mine || (int) $role['is_admin'] === 1) {
+            return false;
+        }
+        $rank = ['own' => 0, 'team' => 1, 'all' => 2];
+        if (($rank[$role['data_scope']] ?? 2) > ($rank[$mine['data_scope']] ?? 0)) {
+            return false;
+        }
+        $extra = (int) DB::value(
+            'SELECT COUNT(*) FROM role_permissions WHERE role_id = ?
+               AND permission_id NOT IN (SELECT permission_id FROM role_permissions WHERE role_id = ?)',
+            [$roleId, (int) $mine['id']]
+        );
+        return $extra === 0;
+    }
+
+    private function roles(bool $assignable = false, ?int $keep = null): array
     {
         $rows = DB::select('SELECT id, name, is_admin FROM roles WHERE organization_id = ? ORDER BY is_admin DESC, name', [Tenant::id()]);
-        return $assignable && !Auth::isOrgAdmin() ? array_values(array_filter($rows, fn ($r) => !$r['is_admin'])) : $rows;
+        return $assignable && !Auth::isOrgAdmin() ? array_values(array_filter($rows, fn ($r) => (int) $r['id'] === $keep || (!$r['is_admin'] && self::roleWithinMine((int) $r['id'])))) : $rows;
     }
 
     private function teams(): array

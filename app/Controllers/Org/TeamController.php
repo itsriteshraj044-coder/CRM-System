@@ -76,6 +76,15 @@ final class TeamController extends Controller
     private function syncMembers(int $teamId, array $ids): void
     {
         $org = Tenant::id();
+        if (!Auth::isOrgAdmin()) {
+            // Non-admins cannot change their own membership: joining a team widens a team-scoped role's data access.
+            $me = (int) Auth::id();
+            $wasMember = (int) (Auth::user()['team_id'] ?? 0) === $teamId;
+            $ids = array_values(array_diff($ids, [$me]));
+            if ($wasMember) {
+                $ids[] = $me;
+            }
+        }
         DB::query('UPDATE users SET team_id = NULL WHERE organization_id = ? AND team_id = ?', [$org, $teamId]);
         if ($ids) {
             $in = implode(',', array_fill(0, count($ids), '?'));

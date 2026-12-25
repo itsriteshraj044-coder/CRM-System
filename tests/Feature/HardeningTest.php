@@ -23,4 +23,40 @@ return [
         $m = new ReflectionMethod(App\Controllers\InstallController::class, 'databaseInUse');
         Assert::true($m->invoke(null, DB::pdo()) === true, 'populated database detected');
     },
+    'non-admin cannot assign, or take over users of, a role with more access than their own' => function (TestClient $c, array $fx) {
+        $org = $fx['orgA'];
+        $mkRole = function (string $name, string $scope, array $perms) use ($org): int {
+            $id = DB::insert('roles', ['organization_id' => $org, 'name' => $name, 'slug' => strtolower($name) . '-hard', 'data_scope' => $scope, 'is_admin' => 0, 'is_system' => 0, 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+            foreach ($perms as $k) {
+                DB::insert('role_permissions', ['role_id' => $id, 'permission_id' => (int) DB::value('SELECT id FROM permissions WHERE `key` = ?', [$k])]);
+            }
+            return $id;
+        };
+        $hrRole = $mkRole('HardHR', 'team', ['users.view', 'users.create', 'users.edit', 'users.delete']);
+        $power = $mkRole('HardPower', 'all', ['users.view', 'settings.manage']);
+        $small = $mkRole('HardSmall', 'own', ['users.view']);
+        $teamA = DB::insert('teams', ['organization_id' => $org, 'name' => 'Hard A', 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        $teamB = DB::insert('teams', ['organization_id' => $org, 'name' => 'Hard B', 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        $mkUser = fn (string $email, int $role, ?int $team = null) => DB::insert('users', ['organization_id' => $org, 'role_id' => $role, 'team_id' => $team, 'name' => $email, 'email' => $email, 'password' => password_hash('Secret123', PASSWORD_DEFAULT), 'status' => 'active', 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        $hr = $mkUser('hard-hr@a.test', $hrRole, $teamA);
+        $boss = $mkUser('hard-boss@a.test', $power);
+        $c->loginAs($hr);
+        $pw = ['password_mode' => 'set', 'password' => 'Passw0rd1', 'password_confirmation' => 'Passw0rd1'];
+
+        $c->post('/users', ['name' => 'Puppet', 'email' => 'hard-puppet@a.test', 'role_id' => $power] + $pw);
+        Assert::true(!DB::value('SELECT id FROM users WHERE email = ?', ['hard-puppet@a.test']), 'user with a stronger role must not be created');
+        Assert::status(302, $c->post('/users', ['name' => 'Junior', 'email' => 'hard-junior@a.test', 'role_id' => $small] + $pw));
+        Assert::true((bool) DB::value('SELECT id FROM users WHERE email = ?', ['hard-junior@a.test']), 'weaker role can be assigned');
+
+        $b = DB::first('SELECT * FROM users WHERE id = ?', [$boss]);
+        $form = ['name' => $b['name'], 'email' => $b['email'], 'role_id' => $b['role_id'], 'status' => 'active'];
+        Assert::status(403, $c->post('/users/' . $boss, $form + ['password' => 'Hijack123x', 'password_confirmation' => 'Hijack123x']), 'password of stronger user');
+        Assert::status(403, $c->post('/users/' . $boss, ['email' => 'evil@a.test'] + $form), 'email of stronger user');
+        Assert::status(403, $c->post('/users/' . $boss . '/delete'), 'delete stronger user');
+        Assert::equals($b['password'], DB::value('SELECT password FROM users WHERE id = ?', [$boss]), 'password unchanged');
+
+        $me = DB::first('SELECT * FROM users WHERE id = ?', [$hr]);
+        $c->post('/users/' . $hr, ['name' => $me['name'], 'email' => $me['email'], 'role_id' => $me['role_id'], 'team_id' => $teamB, 'status' => 'active']);
+        Assert::equals($teamA, (int) DB::value('SELECT team_id FROM users WHERE id = ?', [$hr]), 'cannot move yourself to another team');
+    },
 ];
