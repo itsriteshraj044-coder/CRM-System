@@ -17,7 +17,9 @@ use App\Core\Tenant;
  *  - Outbound messages are written to message_logs by Mailer / Channels as before; sync()/attach() pick up rows that
  *    have no thread yet (lazily when the inbox loads and every minute from App\Jobs\InboxSync). thread_id = 0 marks
  *    rows that were examined and deliberately left out (platform mail, notification emails to staff, bad address).
- *  - Inbound WhatsApp messages arrive through /webhooks/whatsapp (receiveWhatsApp) and are threaded immediately.
+ *  - Inbound WhatsApp messages arrive through /webhooks/whatsapp (receiveWhatsApp), inbound SMS through
+ *    /webhooks/sms/twilio/{key} (receiveSms); both go through ingest(), which also applies STOP / START opt-outs.
+ *  - Unread state is per user (inbox_thread_reads); inbox_threads.unread_count is the legacy shared counter.
  *  - Threads link to the lead / contact / customer that owns the address; visibility follows that record's owner
  *    (data scope) or the thread assignee.
  */
@@ -200,6 +202,10 @@ final class Inbox
     {
         $inbound = ($log['direction'] ?? 'outbound') === 'inbound' ? 1 : 0;
         $at = (string) $log['created_at'];
+        if ($inbound && !empty($log['id'])) {
+            // Newest inbound message id: drives the per-user unread state (inbox_thread_reads).
+            DB::query('UPDATE inbox_threads SET last_inbound_id = GREATEST(COALESCE(last_inbound_id, 0), ?) WHERE id = ? AND organization_id = ?', [(int) $log['id'], $threadId, Tenant::id()]);
+        }
         // MySQL applies SET assignments left to right, so last_message_at is compared before it is overwritten.
         DB::query(
             "UPDATE inbox_threads SET message_count = message_count + 1, unread_count = unread_count + ?,
@@ -307,16 +313,81 @@ final class Inbox
         );
     }
 
-    /** Open threads with unread messages visible to the current user. */
+    // ------------------------------------------------------------------ per-user read state
+
+    /**
+     * Join of the current user's read row (alias "ir") for thread alias "t". A user's unread messages in a thread
+     * are its inbound messages with an id above their last_read_message_id, or above the thread's read_baseline_id
+     * when they never opened it.
+     */
+    public static function readJoin(?int $userId = null): string
+    {
+        return 'LEFT JOIN inbox_thread_reads ir ON ir.thread_id = t.id AND ir.user_id = ' . (int) ($userId ?? Auth::id());
+    }
+
+    /** SQL condition (needs readJoin()): the thread has inbound messages the user has not read. */
+    public const UNREAD_COND = 'COALESCE(t.last_inbound_id, 0) > COALESCE(ir.last_read_message_id, t.read_baseline_id)';
+
+    /** SQL expression (needs readJoin()): number of inbound messages the user has not read. */
+    public const UNREAD_COUNT = "(SELECT COUNT(*) FROM message_logs mu WHERE mu.thread_id = t.id AND mu.organization_id = t.organization_id
+        AND mu.direction = 'inbound' AND mu.id > COALESCE(ir.last_read_message_id, t.read_baseline_id))";
+
+    /** Mark everything in the thread read for one user (other users keep their own unread state). */
+    public static function markRead(int $threadId, ?int $userId = null): void
+    {
+        $userId ??= (int) Auth::id();
+        $last = (int) DB::value('SELECT COALESCE(last_inbound_id, 0) FROM inbox_threads WHERE id = ? AND organization_id = ?', [$threadId, Tenant::id()]);
+        DB::query(
+            'INSERT INTO inbox_thread_reads (thread_id, user_id, last_read_message_id, read_at) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE last_read_message_id = VALUES(last_read_message_id), read_at = VALUES(read_at)',
+            [$threadId, $userId, $last, DB::now()]
+        );
+    }
+
+    /** "Mark unread" for one user: the newest inbound message becomes unread again. */
+    public static function markUnread(int $threadId, ?int $userId = null): void
+    {
+        $userId ??= (int) Auth::id();
+        $last = (int) DB::value('SELECT COALESCE(last_inbound_id, 0) FROM inbox_threads WHERE id = ? AND organization_id = ?', [$threadId, Tenant::id()]);
+        DB::query(
+            'INSERT INTO inbox_thread_reads (thread_id, user_id, last_read_message_id, read_at) VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE last_read_message_id = VALUES(last_read_message_id), read_at = VALUES(read_at)',
+            [$threadId, $userId, max(0, $last - 1), DB::now()]
+        );
+    }
+
+    /** Unread inbound messages in one thread for a user. */
+    public static function unreadFor(int $threadId, ?int $userId = null): int
+    {
+        return (int) DB::value(
+            'SELECT ' . self::UNREAD_COUNT . ' FROM inbox_threads t ' . self::readJoin($userId) . ' WHERE t.id = ? AND t.organization_id = ?',
+            [$threadId, Tenant::id()]
+        );
+    }
+
+    /** Open threads with messages the current user has not read (within their visibility) and the message total. */
     public static function unreadCounts(): array
     {
         [$scope, $params] = self::scopeCondition();
         $row = DB::first(
-            "SELECT COUNT(*) AS threads, COALESCE(SUM(t.unread_count), 0) AS messages FROM inbox_threads t " . self::RECORD_JOINS . "
-             WHERE t.organization_id = ? AND t.status = 'open' AND t.unread_count > 0 AND $scope",
+            'SELECT COUNT(*) AS threads, COALESCE(SUM(x.n), 0) AS messages FROM (
+               SELECT ' . self::UNREAD_COUNT . ' AS n FROM inbox_threads t ' . self::RECORD_JOINS . ' ' . self::readJoin() . "
+               WHERE t.organization_id = ? AND t.status = 'open' AND " . self::UNREAD_COND . " AND $scope
+             ) x",
             [Tenant::id(), ...$params]
         );
         return ['threads' => (int) ($row['threads'] ?? 0), 'messages' => (int) ($row['messages'] ?? 0)];
+    }
+
+    /** System notes of a thread (opt-out / opt-in ...), oldest first. */
+    public static function events(int $threadId): array
+    {
+        return DB::select('SELECT id, type, body, created_at FROM inbox_events WHERE organization_id = ? AND thread_id = ? ORDER BY created_at, id LIMIT 200', [Tenant::id(), $threadId]);
+    }
+
+    private static function addEvent(int $threadId, string $type, string $body, ?string $at = null): void
+    {
+        DB::insert('inbox_events', ['organization_id' => Tenant::id(), 'thread_id' => $threadId, 'type' => $type, 'body' => mb_substr($body, 0, 500), 'created_at' => $at ?? DB::now()]);
     }
 
     /** Whether a free-form WhatsApp message may be sent now; returns seconds left in the window (0 = closed). */
@@ -439,47 +510,70 @@ final class Inbox
 
     private static function storeInbound(array $m, array $names): bool
     {
-        $orgId = Tenant::id();
-        $wamid = mb_substr((string) ($m['id'] ?? ''), 0, 190);
-        $from = self::normalizeAddress('whatsapp', (string) ($m['from'] ?? ''));
-        if ($wamid === '' || $from === null) {
-            return false;
-        }
-        if (DB::value("SELECT id FROM message_logs WHERE organization_id = ? AND direction = 'inbound' AND provider_message_id = ? LIMIT 1", [$orgId, $wamid])) {
-            return false; // duplicate delivery
-        }
         $ts = (int) ($m['timestamp'] ?? 0);
         $at = gmdate('Y-m-d H:i:s', $ts > 0 && $ts <= time() + 300 ? min($ts, time()) : time());
         $profile = trim($names[(string) ($m['from'] ?? '')] ?? '');
+        return self::ingest('whatsapp', (string) ($m['from'] ?? ''), self::inboundText($m), (string) ($m['id'] ?? ''), $at, $profile) !== null;
+    }
 
-        $existed = (bool) DB::value("SELECT id FROM inbox_threads WHERE organization_id = ? AND channel = 'whatsapp' AND address = ?", [$orgId, $from]);
-        $related = $existed ? null : self::recordByAddress('whatsapp', $from);
+    /**
+     * Store one inbound message (current tenant) in message_logs + its thread: de-duplicated on the provider message
+     * id, linked to the lead / contact / customer owning the number, logged as activity, opt-out keywords applied
+     * (STOP / START), and the responsible user notified. Unknown WhatsApp senders become leads (source "WhatsApp").
+     * Returns the thread id, or null for duplicates / unusable input.
+     */
+    public static function ingest(string $channel, string $rawFrom, string $body, string $providerId, ?string $at = null, string $profile = ''): ?int
+    {
+        $orgId = Tenant::id();
+        $providerId = mb_substr($providerId, 0, 190);
+        $from = self::normalizeAddress($channel, $rawFrom);
+        if ($channel === 'email' || $providerId === '' || $from === null) {
+            return null;
+        }
+        if (DB::value("SELECT id FROM message_logs WHERE organization_id = ? AND direction = 'inbound' AND provider_message_id = ? LIMIT 1", [$orgId, $providerId])) {
+            return null; // duplicate delivery
+        }
+        $at ??= DB::now();
+        $label = self::CHANNELS[$channel][0];
+        $keyword = self::optKeyword($body);
+
+        $existed = (bool) DB::value('SELECT id FROM inbox_threads WHERE organization_id = ? AND channel = ? AND address = ?', [$orgId, $channel, $from]);
+        $related = $existed ? null : self::recordByAddress($channel, $from);
         $createdLead = false;
-        if (!$existed && !$related) {
+        if (!$existed && !$related && $channel === 'whatsapp' && $keyword === null) {
             $related = self::createLead($from, $profile);
             $createdLead = $related !== null;
         }
-        $threadId = self::threadFor('whatsapp', $from, $related, $profile ?: null);
+        $threadId = self::threadFor($channel, $from, $related, $profile ?: null);
         $thread = DB::first('SELECT * FROM inbox_threads WHERE id = ? AND organization_id = ?', [$threadId, $orgId]);
         if ($existed && !$thread['related_type']) {
             // Older unlinked thread: the record may have been created since.
-            if ($rec = self::recordByAddress('whatsapp', $from)) {
-                self::threadFor('whatsapp', $from, $rec);
+            if ($rec = self::recordByAddress($channel, $from)) {
+                self::threadFor($channel, $from, $rec);
                 $thread['related_type'] = $rec['type'];
                 $thread['related_id'] = $rec['id'];
             }
         }
 
         $log = [
-            'organization_id' => $orgId, 'channel' => 'whatsapp', 'direction' => 'inbound', 'recipient' => $from,
-            'body' => mb_substr(self::inboundText($m), 0, 4096), 'status' => 'received', 'provider_message_id' => $wamid,
+            'organization_id' => $orgId, 'channel' => $channel, 'direction' => 'inbound', 'recipient' => $from,
+            'body' => mb_substr($body, 0, 4096), 'status' => 'received', 'provider_message_id' => $providerId,
             'related_type' => $thread['related_type'] ?: null, 'related_id' => $thread['related_id'] ?: null, 'created_at' => $at,
         ];
         $logId = DB::insert('message_logs', $log + ['thread_id' => $threadId]);
         self::bump($threadId, $log + ['id' => $logId]);
 
+        // Marketing opt-out / opt-in by keyword. Recorded only: no confirmation message is sent automatically.
+        if ($keyword === 'stop') {
+            Campaigns::unsubscribe($channel, $from, $channel . '_stop');
+            self::addEvent($threadId, 'opt_out', 'Replied "' . mb_substr(trim($body), 0, 40) . '": opted out of ' . $label . ' marketing. Campaigns will skip this number. No confirmation was sent automatically.', $at);
+        } elseif ($keyword === 'start') {
+            DB::query('DELETE FROM marketing_unsubscribes WHERE organization_id = ? AND channel = ? AND address = ?', [$orgId, $channel, $from]);
+            self::addEvent($threadId, 'opt_in', 'Replied "' . mb_substr(trim($body), 0, 40) . '": ' . $label . ' marketing opt-out removed.', $at);
+        }
+
         if ($thread['related_type']) {
-            Activity::log((string) $thread['related_type'], (int) $thread['related_id'], 'whatsapp', 'WhatsApp received', $log['body'], ['from' => '+' . $from, 'log_id' => $logId], null);
+            Activity::log((string) $thread['related_type'], (int) $thread['related_id'], $channel, $label . ' received', $log['body'], ['from' => '+' . $from, 'log_id' => $logId], null);
             if ($thread['related_type'] === 'lead') {
                 DB::update('leads', ['last_contacted_at' => $at], ['id' => (int) $thread['related_id'], 'organization_id' => $orgId]);
             }
@@ -487,7 +581,112 @@ final class Inbox
         if (!$createdLead || empty($related['owner_id'])) { // an assigned new lead already notified its owner (LeadService)
             self::notifyInbound($threadId, $log['body'], $profile ?: '+' . $from);
         }
-        return true;
+        return $threadId;
+    }
+
+    /** 'stop' / 'start' when the whole (trimmed, case-insensitive) message is an opt-out / opt-in keyword, else null. */
+    public static function optKeyword(string $body): ?string
+    {
+        $t = mb_strtoupper(trim((string) preg_replace('/\s+/u', ' ', $body)), 'UTF-8');
+        $t = trim((string) preg_replace('/[\s.!\x{0964}]+$/u', '', $t)); // tolerate "Stop." / "STOP!" / Devanagari danda
+        if (in_array($t, ['STOP', 'UNSUBSCRIBE', 'STOP ALL', 'STOPALL', 'CANCEL', 'END', 'QUIT', 'बंद'], true)) {
+            return 'stop';
+        }
+        if (in_array($t, ['START', 'UNSTOP'], true)) {
+            return 'start';
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------ inbound SMS (Twilio)
+
+    /** The organization's unguessable SMS webhook key (Settings::org), generated on first use when $create. */
+    public static function smsWebhookKey(bool $create = true): ?string
+    {
+        $key = (string) Settings::org('inbox.sms_webhook_key', '');
+        if ($key === '' && $create) {
+            $key = Crypto::randomToken(24);
+            Settings::setOrg('inbox.sms_webhook_key', $key);
+        }
+        return $key !== '' ? $key : null;
+    }
+
+    public static function smsWebhookUrl(string $key): string
+    {
+        return url('/webhooks/sms/twilio/' . $key);
+    }
+
+    /** Organization owning an SMS webhook key (not deleted), or null. */
+    public static function orgForSmsKey(string $key): ?int
+    {
+        if (strlen($key) < 20 || strlen($key) > 64) {
+            return null;
+        }
+        $row = DB::first(
+            "SELECT s.organization_id, s.`value` FROM organization_settings s JOIN organizations o ON o.id = s.organization_id AND o.deleted_at IS NULL
+             WHERE s.`key` = 'inbox.sms_webhook_key' AND s.`value` = ? LIMIT 1",
+            [$key]
+        );
+        return $row && hash_equals((string) $row['value'], $key) ? (int) $row['organization_id'] : null;
+    }
+
+    /** Twilio request signature: base64(HMAC-SHA1(full URL + each POST key and value, keys sorted, auth token)). */
+    public static function twilioSignature(string $url, array $params, string $authToken): string
+    {
+        ksort($params, SORT_STRING);
+        $data = $url;
+        foreach ($params as $k => $v) {
+            if (is_scalar($v)) {
+                $data .= $k . $v;
+            }
+        }
+        return base64_encode(hash_hmac('sha1', $data, $authToken, true));
+    }
+
+    public static function orgAcceptsSms(int $orgId): bool
+    {
+        $status = DB::value('SELECT status FROM organizations WHERE id = ? AND deleted_at IS NULL', [$orgId]);
+        return in_array($status, ['active', 'trial'], true) && Modules::enabled('inbox', $orgId) && Modules::enabled('sms', $orgId);
+    }
+
+    /** Store an inbound SMS (current tenant). */
+    public static function receiveSms(string $from, string $body, string $messageSid): ?int
+    {
+        return self::ingest('sms', $from, $body, $messageSid);
+    }
+
+    // ------------------------------------------------------------------ GDPR
+
+    /**
+     * Right to erasure: threads linked to the erased record, and threads whose address is its email / phone, lose
+     * their address (replaced by "erased-<thread id>"), display name and preview; their messages and system notes
+     * are blanked too. Runs in the current tenant.
+     */
+    public static function erase(string $type, int $id, ?string $email, ?string ...$phones): int
+    {
+        $org = Tenant::id();
+        $where = ['(t.related_type = ? AND t.related_id = ?)'];
+        $params = [$type, $id];
+        if ($email && ($addr = self::normalizeAddress('email', $email))) {
+            $where[] = "(t.channel = 'email' AND t.address = ?)";
+            $params[] = $addr;
+        }
+        foreach ($phones as $phone) {
+            if ($phone && ($addr = self::normalizeAddress('sms', $phone))) {
+                $where[] = "(t.channel IN ('whatsapp', 'sms') AND t.address = ?)";
+                $params[] = $addr;
+            }
+        }
+        $ids = array_map('intval', DB::column('SELECT t.id FROM inbox_threads t WHERE t.organization_id = ? AND (' . implode(' OR ', $where) . ')', [$org, ...$params]));
+        foreach ($ids as $tid) {
+            DB::query(
+                "UPDATE inbox_threads SET address = ?, display_name = NULL, last_preview = NULL, updated_at = ? WHERE id = ? AND organization_id = ?",
+                ['erased-' . $tid, DB::now(), $tid, $org]
+            );
+            DB::query("UPDATE message_logs SET recipient = 'erased', subject = NULL, body = NULL WHERE organization_id = ? AND thread_id = ?", [$org, $tid]);
+            DB::query('UPDATE inbox_events SET body = NULL WHERE organization_id = ? AND thread_id = ?', [$org, $tid]);
+        }
+        return count($ids);
     }
 
     /** New lead for an unknown WhatsApp sender, when the organization has a "WhatsApp" lead source and room in its plan. */
@@ -518,7 +717,7 @@ final class Inbox
         if (!$userId && $t['related_type']) {
             $userId = self::recordById((string) $t['related_type'], (int) $t['related_id'])['owner_id'] ?? null;
         }
-        $title = 'WhatsApp from ' . ($t['display_name'] ?: $from);
+        $title = (self::CHANNELS[$t['channel']][0] ?? 'Message') . ' from ' . ($t['display_name'] ?: $from);
         $text = mb_substr($body, 0, 200);
         if ($userId) {
             Notifier::notify($userId, 'inbox.message', $title, $text, '/inbox/' . $threadId, false);

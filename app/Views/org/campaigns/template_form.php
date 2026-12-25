@@ -5,6 +5,10 @@ use App\Services\Campaigns;
 $isEdit = !empty($t['id']);
 $v = fn (string $k, $d = '') => old($k, $t[$k] ?? $d);
 $channel = (string) $v('channel', 'email');
+$wa = old('wa_template', Campaigns::waTemplateOf($t));
+$wa = is_array($wa) ? $wa : [];
+$waParams = $wa['params'] ?? [];
+$waParams = is_string($waParams) ? (preg_split('/\r?\n/', $waParams) ?: []) : array_filter((array) $waParams, 'is_scalar');
 ?>
 <style>
   .cmp-ph { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -35,8 +39,19 @@ $channel = (string) $v('channel', 'email');
             <select id="channel" name="channel"><?php foreach (Campaigns::CHANNELS as $k => $label): ?><option value="<?= e($k) ?>" <?= selected($k, $channel) ?>><?= e($label) ?></option><?php endforeach; ?></select><?= error_for('channel') ?></div>
         </div>
         <div class="field" data-channel-only="email"><label for="subject">Subject</label><input id="subject" name="subject" maxlength="255" value="<?= e($v('subject')) ?>" placeholder="Hi {{first_name}}, …"><?= error_for('subject') ?></div>
+        <div data-channel-only="whatsapp">
+          <div class="form-grid">
+            <div class="field"><label for="wa-name">Approved WhatsApp template <span class="subtle small">(optional)</span></label><input id="wa-name" name="wa_template[name]" maxlength="512" pattern="[a-z0-9_]+" value="<?= e((string) ($wa['name'] ?? '')) ?>" placeholder="e.g. follow_up_reminder"></div>
+            <div class="field"><label for="wa-lang">Language code</label><input id="wa-lang" name="wa_template[language]" maxlength="10" value="<?= e((string) ($wa['language'] ?? 'en_US')) ?>" placeholder="en_US"></div>
+          </div>
+          <div class="field"><label for="wa-params">Body parameters, one per line ({{1}}, {{2}} … in order)</label>
+            <textarea id="wa-params" name="wa_template[params]" rows="3" maxlength="20000" placeholder="{{first_name}}&#10;20% off"><?= e(implode("\n", $waParams)) ?></textarea>
+            <div class="field-help">When a template name is set, campaigns using this template send the approved WhatsApp template (reaches people outside the 24h window); the message below is then optional.</div>
+            <?= error_for('wa_template') ?>
+          </div>
+        </div>
         <div class="field"><label for="body">Message</label>
-          <textarea id="body" name="body" rows="12" maxlength="20000" required><?= e($v('body')) ?></textarea><?= error_for('body') ?>
+          <textarea id="body" name="body" rows="12" maxlength="20000"><?= e($v('body')) ?></textarea><?= error_for('body') ?>
           <div class="cmp-ph" aria-label="Insert placeholder">
             <?php foreach (array_keys(Campaigns::PLACEHOLDERS) as $ph): ?><button type="button" data-ph="<?= e($ph) ?>">{{<?= e($ph) ?>}}</button><?php endforeach; ?>
           </div>

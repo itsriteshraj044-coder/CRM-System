@@ -14,6 +14,12 @@ $av = fn (string $k) => is_scalar($aud[$k] ?? null) ? (string) $aud[$k] : '';
 $entity = isset($entities[$av('entity')]) ? $av('entity') : (string) array_key_first($entities);
 $channel = (string) $v('channel', array_key_first($channels));
 $action = $isEdit ? url('/campaigns/' . $c['id']) : url('/campaigns');
+// WhatsApp approved template (wa_template) vs free text, and the SMS opt-out suffix switch.
+$wa = old('wa_template', Campaigns::waTemplateOf($c));
+$wa = is_array($wa) ? $wa : [];
+$waMode = (string) old('wa_mode', !empty($wa['name']) ? 'template' : 'text');
+$waParams = array_values(array_filter(is_array($wa['params'] ?? null) ? $wa['params'] : [], 'is_scalar'));
+$smsSuffix = (string) old('sms_optout_suffix', (string) ($c['sms_optout_suffix'] ?? 1)) !== '0';
 ?>
 <style>
   .cmp-ph { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -33,6 +39,12 @@ $action = $isEdit ? url('/campaigns/' . $c['id']) : url('/campaigns');
   .cmp-preview .foot { margin-top: 14px; font-size: 11.5px; color: var(--text-3); }
   .cmp-aside { position: sticky; top: calc(var(--topbar-h) + 12px); }
   [data-entities].hidden { display: none; }
+  .wa-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .wa-modes label { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1.5px solid transparent; cursor: pointer; font-weight: 650; }
+  .wa-modes label:has(input:checked) { border-color: var(--ink); }
+  .wa-modes small { display: block; font-weight: 500; color: var(--text-3); }
+  .wa-param { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .wa-param span { min-width: 34px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--text-3); }
 </style>
 
 <div class="page-head">
@@ -65,6 +77,33 @@ $action = $isEdit ? url('/campaigns/' . $c['id']) : url('/campaigns');
               <div class="field-help">Picking a template copies its message below; you can still adjust it.</div></div>
           </div>
           <div class="field" data-channel-only="email"><label for="subject">Subject</label><input id="subject" name="subject" maxlength="255" value="<?= e($v('subject')) ?>" placeholder="Hi {{first_name}}, a special offer for you"><?= error_for('subject') ?></div>
+          <div class="field" data-channel-only="whatsapp">
+            <label>WhatsApp message type</label>
+            <div class="wa-modes" role="radiogroup" aria-label="WhatsApp message type">
+              <label><input type="radio" name="wa_mode" value="template" <?= $waMode === 'template' ? 'checked' : '' ?>><span>Approved template<small>Reaches everyone with consent. Must be approved in WhatsApp Manager.</small></span></label>
+              <label><input type="radio" name="wa_mode" value="text" <?= $waMode !== 'template' ? 'checked' : '' ?>><span>Free text<small>Only reaches people who messaged you in the last 24h.</small></span></label>
+            </div>
+            <div id="wa-template-fields" class="<?= $waMode === 'template' ? '' : 'hidden' ?>">
+              <div class="form-grid">
+                <div class="field"><label for="wa-name">Template name</label><input id="wa-name" name="wa_template[name]" maxlength="512" pattern="[a-z0-9_]+" value="<?= e((string) ($wa['name'] ?? '')) ?>" placeholder="e.g. diwali_offer"></div>
+                <div class="field"><label for="wa-lang">Language code</label><input id="wa-lang" name="wa_template[language]" maxlength="10" value="<?= e((string) ($wa['language'] ?? 'en_US')) ?>" placeholder="en_US"></div>
+              </div>
+              <label>Body parameters <span class="subtle small">({{1}}, {{2}} … in the approved template, in order)</span></label>
+              <div id="wa-params">
+                <?php foreach ($waParams ?: [''] as $i => $p): ?>
+                  <div class="wa-param"><span>{{<?= $i + 1 ?>}}</span><input class="wa-param-input" name="wa_template[params][]" maxlength="1000" value="<?= e((string) $p) ?>" placeholder="{{first_name}} or fixed text" aria-label="Parameter <?= $i + 1 ?>"><button type="button" class="btn btn-sm btn-ghost" data-wa-remove aria-label="Remove parameter"><?= icon('x', 'sm') ?></button></div>
+                <?php endforeach; ?>
+              </div>
+              <button type="button" class="btn btn-sm" id="wa-add"><?= icon('plus', 'sm') ?> Add parameter</button>
+              <div class="field-help">Each parameter can be a placeholder such as {{first_name}} (filled per recipient) or fixed text. The message below is kept as an internal note.</div>
+              <?= error_for('wa_template') ?>
+            </div>
+          </div>
+          <div class="field" data-channel-only="sms">
+            <input type="hidden" name="sms_optout_suffix" value="0">
+            <label class="check"><input type="checkbox" name="sms_optout_suffix" value="1" id="sms-suffix" <?= $smsSuffix ? 'checked' : '' ?>> Add “<?= e(Campaigns::SMS_OPTOUT_SUFFIX) ?>” to every SMS</label>
+            <div class="field-help">Recommended (and required by many carriers). Replies like STOP are recorded as opt-outs automatically.</div>
+          </div>
           <div class="field"><label for="body">Message</label>
             <textarea id="body" name="body" rows="9" maxlength="20000" placeholder="Hello {{first_name}},&#10;&#10;…"><?= e($v('body')) ?></textarea><?= error_for('body') ?>
             <div class="cmp-ph" aria-label="Insert placeholder">
@@ -144,15 +183,49 @@ $action = $isEdit ? url('/campaigns/' . $c['id']) : url('/campaigns');
 (function () {
   const form = document.getElementById('cmp-form');
   if (!form) return;
-  const TEMPLATES = <?= json_encode(array_column(array_map(fn ($t) => ['id' => (int) $t['id'], 'channel' => $t['channel'], 'subject' => (string) $t['subject'], 'body' => (string) $t['body']], $templates), null, 'id'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?: '{}' ?>;
+  const TEMPLATES = <?= json_encode(array_column(array_map(fn ($t) => ['id' => (int) $t['id'], 'channel' => $t['channel'], 'subject' => (string) $t['subject'], 'body' => (string) $t['body'], 'wa' => Campaigns::waTemplateOf($t) ?: null], $templates), null, 'id'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?: '{}' ?>;
+  const SMS_SUFFIX = <?= json_encode(Campaigns::SMS_OPTOUT_SUFFIX) ?>;
   const SAMPLE = <?= json_encode(['org_name' => (string) (\App\Core\Tenant::org()['name'] ?? '')] + Campaigns::PLACEHOLDERS, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
   const $ = s => form.querySelector(s), $$ = s => Array.from(form.querySelectorAll(s));
   const channel = $('#channel'), tpl = $('#template_id'), subject = $('#subject'), body = $('#body');
   const render = t => String(t || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k) => Object.prototype.hasOwnProperty.call(SAMPLE, k) ? SAMPLE[k] : m);
 
+  const waFields = document.getElementById('wa-template-fields'), waParams = document.getElementById('wa-params');
+  const waMode = () => { const r = $('input[name="wa_mode"]:checked'); return r ? r.value : 'text'; };
   function preview() {
+    const ch = channel ? channel.value : 'email';
     document.getElementById('pv-subject').textContent = render(subject.value) || '(no subject)';
-    document.getElementById('pv-body').textContent = render(body.value) || 'Your message preview appears here.';
+    let text = render(body.value);
+    if (ch === 'whatsapp' && waMode() === 'template') {
+      const params = $$('.wa-param-input').map(i => i.value.trim()).filter(Boolean);
+      text = 'WhatsApp template: ' + ($('#wa-name').value || '(name)') + ' (' + ($('#wa-lang').value || 'en_US') + ')'
+        + params.map((p, i) => '\n{{' + (i + 1) + '}} = ' + (render(p) || '-')).join('');
+    } else if (ch === 'sms' && $('#sms-suffix') && $('#sms-suffix').checked && text && !/\bSTOP\b/.test(text)) {
+      text = text.replace(/\s+$/, '') + '\n' + SMS_SUFFIX;
+    }
+    document.getElementById('pv-body').textContent = text || 'Your message preview appears here.';
+  }
+  function renumber() { $$('#wa-params .wa-param span').forEach((s, i) => { s.textContent = '{{' + (i + 1) + '}}'; }); }
+  function addParam(value) {
+    const row = waParams.querySelector('.wa-param').cloneNode(true);
+    row.querySelector('input').value = value || '';
+    waParams.appendChild(row); renumber(); return row.querySelector('input');
+  }
+  function setParams(list) {
+    $$('#wa-params .wa-param').slice(1).forEach(r => r.remove());
+    waParams.querySelector('input').value = list[0] || '';
+    list.slice(1).forEach(v => addParam(v));
+    renumber();
+  }
+  if (waParams) {
+    document.getElementById('wa-add').addEventListener('click', () => { addParam('').focus(); preview(); });
+    waParams.addEventListener('click', e => {
+      const b = e.target.closest('[data-wa-remove]'); if (!b) return;
+      const rows = $$('#wa-params .wa-param');
+      if (rows.length > 1) b.closest('.wa-param').remove(); else rows[0].querySelector('input').value = '';
+      renumber(); preview();
+    });
+    $$('input[name="wa_mode"]').forEach(r => r.addEventListener('change', () => { waFields.classList.toggle('hidden', waMode() !== 'template'); preview(); }));
   }
   function applyChannel() {
     const ch = channel ? channel.value : 'email';
@@ -192,14 +265,19 @@ $action = $isEdit ? url('/campaigns/' . $c['id']) : url('/campaigns');
     if (!t) return;
     if (body.value.trim() !== '' && body.value !== t.body && !window.confirm('Replace the current message with this template?')) return;
     body.value = t.body; if (t.subject) subject.value = t.subject;
+    if (t.wa && waParams) {
+      const r = $('input[name="wa_mode"][value="template"]'); if (r) r.checked = true;
+      waFields.classList.remove('hidden');
+      $('#wa-name').value = t.wa.name || ''; $('#wa-lang').value = t.wa.language || 'en_US';
+      setParams(Array.isArray(t.wa.params) ? t.wa.params : []);
+    }
     preview();
   });
   // Placeholder buttons insert into the text box the user was last typing in.
   let lastField = body;
-  subject.addEventListener('focus', () => { lastField = subject; });
-  body.addEventListener('focus', () => { lastField = body; });
+  form.addEventListener('focusin', e => { if (e.target === subject || e.target === body || e.target.classList.contains('wa-param-input')) lastField = e.target; });
   $$('[data-ph]').forEach(b => b.addEventListener('click', () => {
-    const target = lastField === subject && !subject.closest('.hidden') ? subject : body;
+    const target = lastField && lastField.isConnected && !lastField.closest('.hidden') ? lastField : body;
     const token = '{{' + b.dataset.ph + '}}';
     const s = target.selectionStart ?? target.value.length, e = target.selectionEnd ?? target.value.length;
     target.value = target.value.slice(0, s) + token + target.value.slice(e);
@@ -207,7 +285,9 @@ $action = $isEdit ? url('/campaigns/' . $c['id']) : url('/campaigns');
     preview();
   }));
   subject.addEventListener('input', preview); body.addEventListener('input', preview);
-  if (channel) channel.addEventListener('change', () => { applyChannel(); count(); });
+  form.addEventListener('input', e => { if (e.target.closest('#wa-template-fields') || e.target.id === 'sms-suffix') preview(); });
+  form.addEventListener('change', e => { if (e.target.id === 'sms-suffix') preview(); });
+  if (channel) channel.addEventListener('change', () => { applyChannel(); count(); preview(); });
   form.addEventListener('change', e => { if (e.target.name && e.target.name.startsWith('audience[')) { if (e.target.name === 'audience[entity]') applyEntity(); count(); } });
   form.addEventListener('input', e => { if (e.target.name === 'audience[city]' || e.target.type === 'number') count(); });
   applyChannel(); applyEntity(); preview(); count();

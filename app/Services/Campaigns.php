@@ -37,6 +37,10 @@ final class Campaigns
     public const BATCH = 200;
     /** Claimed rows older than this are treated as interrupted (marked failed, never re-sent). */
     private const STALE_CLAIM_SECONDS = 1800;
+    /** Appended to SMS campaign messages unless switched off on the campaign. */
+    public const SMS_OPTOUT_SUFFIX = 'Reply STOP to opt out';
+    /** Most body parameters accepted for a WhatsApp template. */
+    public const WA_MAX_PARAMS = 20;
 
     // ------------------------------------------------------------------ rendering
 
@@ -57,6 +61,84 @@ final class Campaigns
                 . '. <a href="' . e($unsubscribeUrl) . '" style="color:#8f948c">Unsubscribe</a> from marketing emails.</p>';
         }
         return $html;
+    }
+
+    /** SMS text as sent: rendered body plus the opt-out suffix (unless disabled or the body already mentions STOP). */
+    public static function smsText(string $body, array $vars, bool $suffix): string
+    {
+        $text = self::render($body, $vars);
+        if ($suffix && !preg_match('/\bSTOP\b/', $text)) {
+            $text = rtrim($text) . "\n" . self::SMS_OPTOUT_SUFFIX;
+        }
+        return $text;
+    }
+
+    /**
+     * Clean WhatsApp approved-template definition from input (wa_template[name], [language], [params][]).
+     * Empty parameters are dropped (the order of the others is kept). Returns [template|null, error|null];
+     * a missing name yields [null, null].
+     * @return array{0: ?array{name:string, language:string, params:string[]}, 1: ?string}
+     */
+    public static function waTemplateFromInput(mixed $in): array
+    {
+        $in = is_array($in) ? $in : [];
+        $name = is_scalar($in['name'] ?? null) ? strtolower(trim((string) $in['name'])) : '';
+        if ($name === '') {
+            return [null, null];
+        }
+        if (!preg_match('/^[a-z0-9_]{1,512}$/', $name)) {
+            return [null, 'Template name may only contain lowercase letters, digits and underscores (as in WhatsApp Manager).'];
+        }
+        $lang = is_scalar($in['language'] ?? null) ? trim((string) $in['language']) : '';
+        $lang = $lang === '' ? 'en_US' : $lang;
+        if (!preg_match('/^[a-z]{2,3}(_[A-Za-z]{2,4})?$/', $lang)) {
+            return [null, 'Language code looks wrong (e.g. en_US, en, hi).'];
+        }
+        $params = [];
+        $rawParams = $in['params'] ?? [];
+        if (is_string($rawParams)) {
+            $rawParams = preg_split('/\r?\n/', $rawParams) ?: []; // textarea: one parameter per line
+        }
+        foreach (is_array($rawParams) ? $rawParams : [] as $p) {
+            if (!is_scalar($p) || trim((string) $p) === '') {
+                continue;
+            }
+            if (mb_strlen(trim((string) $p)) > 1000) {
+                return [null, 'Each template parameter can be at most 1000 characters.'];
+            }
+            $params[] = trim((string) $p);
+        }
+        if (count($params) > self::WA_MAX_PARAMS) {
+            return [null, 'At most ' . self::WA_MAX_PARAMS . ' template parameters are supported.'];
+        }
+        return [['name' => $name, 'language' => $lang, 'params' => $params], null];
+    }
+
+    /** Channels::whatsapp() message for an approved template, parameters rendered for one recipient. */
+    public static function waTemplateMessage(array $tpl, array $vars): array
+    {
+        $params = [];
+        foreach ((array) ($tpl['params'] ?? []) as $p) {
+            $v = trim(self::render((string) $p, $vars));
+            $params[] = $v === '' ? '-' : mb_substr($v, 0, 1000); // Meta rejects empty parameters
+        }
+        return ['template' => (string) $tpl['name'], 'language' => (string) (($tpl['language'] ?? '') ?: 'en_US'), 'params' => $params];
+    }
+
+    /** Whether a campaign / template row carries an approved WhatsApp template (decoded array or JSON string). */
+    public static function hasWaTemplate(array $row): bool
+    {
+        return !empty(self::waTemplateOf($row)['name']);
+    }
+
+    /** The wa_template of a campaign / template row as an array ([] when none). */
+    public static function waTemplateOf(array $row): array
+    {
+        $t = $row['wa_template'] ?? null;
+        if (is_string($t)) {
+            $t = json_decode($t, true);
+        }
+        return is_array($t) ? $t : [];
     }
 
     // ------------------------------------------------------------------ entities & audience
@@ -217,7 +299,17 @@ final class Campaigns
         [$from, $select, $consent] = self::entitySql($entity);
         [$where, $params] = self::whereSql($a, $scope);
         $rows = DB::select("SELECT $select FROM $from WHERE $where AND $consent ORDER BY x.id", $params);
-        $unsub = array_flip(DB::column('SELECT address FROM marketing_unsubscribes WHERE organization_id = ? AND channel = ?', [Tenant::id(), $channel]));
+        $unsubList = DB::column('SELECT address FROM marketing_unsubscribes WHERE organization_id = ? AND channel = ?', [Tenant::id(), $channel]);
+        $unsub = array_flip($unsubList);
+        // Phone opt-outs (e.g. an SMS "STOP" from +91 98765 43210) also match numbers stored without the country code.
+        $unsubTail = [];
+        if ($channel !== 'email') {
+            foreach ($unsubList as $u) {
+                if (strlen((string) $u) >= 10) {
+                    $unsubTail[substr((string) $u, -10)] = true;
+                }
+            }
+        }
         $out = [];
         foreach ($rows as $r) {
             $full = trim((string) $r['full_name']);
@@ -233,7 +325,7 @@ final class Campaigns
             $error = null;
             if ($address === null) {
                 $error = trim((string) $raw) === '' ? ($channel === 'email' ? 'No email address' : 'No phone number') : 'Invalid address';
-            } elseif (isset($unsub[$address])) {
+            } elseif (isset($unsub[$address]) || ($channel !== 'email' && strlen($address) >= 10 && isset($unsubTail[substr($address, -10)]))) {
                 $error = 'Unsubscribed';
             }
             $out[] = [
@@ -478,8 +570,12 @@ final class Campaigns
                 self::emailHtml((string) $c['body'], $vars, url('/u/' . self::unsubscribeToken(Tenant::id(), 'email', $address))),
                 $ctx + ['organization_id' => Tenant::id()]
             ),
-            'whatsapp' => Channels::whatsapp($address, ['text' => self::render((string) $c['body'], $vars)], $ctx),
-            'sms' => Channels::sms($address, self::render((string) $c['body'], $vars), $ctx),
+            'whatsapp' => Channels::whatsapp(
+                $address,
+                self::hasWaTemplate($c) ? self::waTemplateMessage(self::waTemplateOf($c), $vars) : ['text' => self::render((string) $c['body'], $vars)],
+                $ctx
+            ),
+            'sms' => Channels::sms($address, self::smsText((string) $c['body'], $vars, (int) ($c['sms_optout_suffix'] ?? 1) === 1), $ctx),
             default => ['ok' => false, 'error' => 'Unknown channel'],
         };
     }

@@ -59,6 +59,13 @@ $statusColors = ['sent' => '#10b981', 'delivered' => '#10b981', 'read' => '#0ea5
   .ibx-tpl { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; margin-bottom: 8px; }
   .ibx-tpl input { height: 38px; }
   .ibx-tpl .full { grid-column: 1 / -1; }
+  .ibx-event { align-self: center; max-width: 86%; font-size: 12px; color: var(--text-2); background: color-mix(in srgb, var(--warning) 12%, var(--surface)); border-radius: 12px; padding: 6px 12px; display: flex; gap: 6px; align-items: center; text-align: center; }
+  .ibx-event .icon { width: 14px; height: 14px; flex-shrink: 0; }
+  .ibx-hook { position: relative; }
+  .ibx-hook summary { list-style: none; cursor: pointer; }
+  .ibx-hook summary::-webkit-details-marker { display: none; }
+  .ibx-hook-box { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(440px, 90vw); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-md, 0 8px 24px rgba(0,0,0,.12)); padding: 12px 14px; display: grid; gap: 6px; }
+  .ibx-hook-box input { height: 36px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
   .ibx-empty { flex: 1; display: grid; place-items: center; text-align: center; color: var(--text-3); padding: 30px; }
   @media (max-width: 860px) {
     .ibx { grid-template-columns: 1fr; height: auto; min-height: 0; }
@@ -74,6 +81,16 @@ $statusColors = ['sent' => '#10b981', 'delivered' => '#10b981', 'read' => '#0ea5
   <div><h1>Inbox</h1><p>Every email, WhatsApp and SMS conversation in one place.</p></div>
   <div class="page-actions">
     <?php if ($unread['threads']): ?><span class="pill"><?= icon('mail-open', 'sm') ?> <?= (int) $unread['threads'] ?> unread conversation<?= $unread['threads'] === 1 ? '' : 's' ?></span><?php endif; ?>
+    <?php if (!empty($smsWebhook)): ?>
+      <details class="ibx-hook">
+        <summary class="btn btn-sm"><?= icon('smartphone', 'sm') ?> Inbound SMS setup</summary>
+        <div class="ibx-hook-box">
+          <label for="ibx-sms-hook" class="small" style="font-weight:650">Twilio “A message comes in” webhook (HTTP POST)</label>
+          <input id="ibx-sms-hook" readonly value="<?= e($smsWebhook) ?>" onclick="this.select()">
+          <div class="xs subtle">Paste this into your Twilio number's Messaging configuration. Requests are verified with the Auth Token saved under Integrations → SMS Gateway (Twilio). Keep the URL private.</div>
+        </div>
+      </details>
+    <?php endif; ?>
   </div>
 </div>
 
@@ -100,12 +117,12 @@ $statusColors = ['sent' => '#10b981', 'delivered' => '#10b981', 'read' => '#0ea5
       <?php if (!$threads): ?>
         <div class="empty"><?= icon('inbox') ?><h3><?= $search !== '' ? 'No matches' : 'No conversations' ?></h3><p><?= $search !== '' ? 'Try another search.' : 'Messages you send to leads, contacts and customers, and WhatsApp messages they send you, appear here.' ?></p></div>
       <?php endif; ?>
-      <?php foreach ($threads as $r): [$chLabel, $chIcon, $chColor] = Inbox::CHANNELS[$r['channel']]; $name = $nameOf($r); $isUnread = (int) $r['unread_count'] > 0; ?>
+      <?php foreach ($threads as $r): [$chLabel, $chIcon, $chColor] = Inbox::CHANNELS[$r['channel']]; $name = $nameOf($r); $isUnread = (int) ($r['my_unread'] ?? 0) > 0; ?>
         <a href="<?= e($threadUrl((int) $r['id'])) ?>" class="ibx-item <?= $t && (int) $t['id'] === (int) $r['id'] ? 'active' : '' ?> <?= $isUnread ? 'unread' : '' ?>">
           <span class="avatar"><?= e(initials($name)) ?><span class="ibx-ch" style="background:<?= e($chColor) ?>" title="<?= e($chLabel) ?>"><?= icon($chIcon) ?></span></span>
           <span class="ibx-main">
             <span class="ibx-row"><span class="ibx-name"><?= e($name) ?></span><span class="ibx-time" title="<?= e(fmt_datetime($r['last_message_at'])) ?>"><?= e($r['last_message_at'] ? time_ago($r['last_message_at']) : '') ?></span></span>
-            <span class="ibx-row"><span class="ibx-prev"><?= $r['last_direction'] === 'outbound' ? '<span class="subtle">You: </span>' : '' ?><?= e($r['last_preview'] ?? '') ?></span><?php if ($isUnread): ?><span class="ibx-count"><?= (int) $r['unread_count'] ?></span><?php endif; ?></span>
+            <span class="ibx-row"><span class="ibx-prev"><?= $r['last_direction'] === 'outbound' ? '<span class="subtle">You: </span>' : '' ?><?= e($r['last_preview'] ?? '') ?></span><?php if ($isUnread): ?><span class="ibx-count"><?= (int) $r['my_unread'] ?></span><?php endif; ?></span>
             <?php if ($r['assignee_name']): ?><span class="xs subtle"><?= icon('user-check', 'sm') ?> <?= e($r['assignee_name']) ?></span><?php endif; ?>
           </span>
         </a>
@@ -174,6 +191,10 @@ $statusColors = ['sent' => '#10b981', 'delivered' => '#10b981', 'read' => '#0ea5
         <?php if (!$messages): ?><div class="ibx-empty small">No messages yet.</div><?php endif; ?>
         <?php $day = null; foreach ($messages as $m):
           $d = fmt_date($m['created_at'], 'M d, Y');
+          if (($m['kind'] ?? '') === 'event'): ?>
+          <?php if ($d !== $day): $day = $d; ?><div class="ibx-day"><?= e($d) ?></div><?php endif; ?>
+          <div class="ibx-event" role="note"><?= icon($m['type'] === 'opt_out' ? 'ban' : 'info') ?><span><?= e($m['body'] ?? 'System note') ?> · <?= e(fmt_date($m['created_at'], 'g:i A')) ?></span></div>
+          <?php continue; endif;
           $in = $m['direction'] === 'inbound';
           $failed = $m['status'] === 'failed';
           $text = Inbox::plainText($m['body'], $m['channel']);

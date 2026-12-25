@@ -97,7 +97,7 @@ final class CampaignController extends Controller
             'campaign' => $campaign,
             'channels' => $this->channels(),
             'entities' => Campaigns::entities(),
-            'templates' => DB::select('SELECT id, name, channel, subject, body FROM message_templates WHERE organization_id = ? ORDER BY name', [$org]),
+            'templates' => DB::select('SELECT id, name, channel, subject, body, wa_template FROM message_templates WHERE organization_id = ? ORDER BY name', [$org]),
             'statuses' => DB::select('SELECT id, name FROM lead_statuses WHERE organization_id = ? ORDER BY sort_order, name', [$org]),
             'sources' => DB::select('SELECT id, name FROM lead_sources WHERE organization_id = ? ORDER BY sort_order, name', [$org]),
             'users' => $this->users(),
@@ -120,7 +120,7 @@ final class CampaignController extends Controller
         Auth::authorize('campaigns.create');
         $campaign = ['channel' => (string) array_key_first($this->channels()), 'audience' => ['entity' => 'lead'], 'template_id' => $request->int('template_id') ?: null];
         if ($campaign['template_id'] && ($t = MessageTemplate::find($campaign['template_id']))) {
-            $campaign = ['channel' => $t['channel'], 'subject' => $t['subject'], 'body' => $t['body']] + $campaign;
+            $campaign = ['channel' => $t['channel'], 'subject' => $t['subject'], 'body' => $t['body'], 'wa_template' => Campaigns::waTemplateOf($t) ?: null] + $campaign;
         } else {
             $campaign['template_id'] = null;
         }
@@ -142,6 +142,7 @@ final class CampaignController extends Controller
             'body' => 'nullable|max:20000',
         ]);
         $templateId = null;
+        $t = null;
         if (!empty($v['template_id'])) {
             $t = MessageTemplate::find((int) $v['template_id']);
             if (!$t) {
@@ -154,7 +155,24 @@ final class CampaignController extends Controller
             }
         }
         $errors = [];
-        if (($v['body'] ?? null) === null || trim((string) $v['body']) === '') {
+        // WhatsApp: an approved template (works any time) or free text (only inside Meta's 24h service window).
+        $waTemplate = null;
+        if ($v['channel'] === 'whatsapp') {
+            $mode = $request->str('wa_mode');
+            if ($mode === '' && $t && Campaigns::hasWaTemplate($t) && !$request->has('wa_template')) {
+                $mode = 'template';
+                $waInput = Campaigns::waTemplateOf($t);
+            } else {
+                $waInput = $request->input('wa_template');
+            }
+            if ($mode === 'template') {
+                [$waTemplate, $waError] = Campaigns::waTemplateFromInput($waInput);
+                if ($waError || !$waTemplate) {
+                    $errors['wa_template'] = $waError ?? 'Enter the approved template name.';
+                }
+            }
+        }
+        if ($waTemplate === null && (($v['body'] ?? null) === null || trim((string) $v['body']) === '')) {
             $errors['body'] = 'Message is required (write one or pick a template).';
         }
         if ($v['channel'] === 'email' && trim((string) ($v['subject'] ?? '')) === '') {
@@ -170,7 +188,9 @@ final class CampaignController extends Controller
         return [
             'name' => $v['name'], 'channel' => $v['channel'], 'template_id' => $templateId,
             'subject' => $v['channel'] === 'email' ? mb_substr((string) $v['subject'], 0, 255) : null,
-            'body' => (string) $v['body'], 'audience' => $audience,
+            'body' => (string) ($v['body'] ?? ''), 'wa_template' => $waTemplate,
+            'sms_optout_suffix' => $request->has('sms_optout_suffix') ? ($request->bool('sms_optout_suffix') ? 1 : 0) : 1,
+            'audience' => $audience,
         ];
     }
 
@@ -229,11 +249,14 @@ final class CampaignController extends Controller
         $data = $this->validated($request);
         // Editing a scheduled campaign returns it to draft: it must be re-scheduled by someone allowed to send.
         $data += ['status' => 'draft', 'scheduled_at' => null];
-        $changes = Audit::diff(array_intersect_key($c, $data), $data);
+        $before = array_intersect_key($c, $data);
+        $before['wa_template'] = ($before['wa_template'] ?? null) ?: null; // cast() turns NULL into []
+        $changes = Audit::diff($before, $data);
         $done = DB::query(
-            "UPDATE campaigns SET name = ?, channel = ?, template_id = ?, subject = ?, body = ?, audience = ?, status = 'draft', scheduled_at = NULL, updated_at = ?
+            "UPDATE campaigns SET name = ?, channel = ?, template_id = ?, subject = ?, body = ?, wa_template = ?, sms_optout_suffix = ?, audience = ?, status = 'draft', scheduled_at = NULL, updated_at = ?
              WHERE id = ? AND organization_id = ? AND status IN ('draft', 'scheduled') AND deleted_at IS NULL",
-            [$data['name'], $data['channel'], $data['template_id'], $data['subject'], $data['body'], DB::normalize($data['audience']), DB::now(), $id, Tenant::id()]
+            [$data['name'], $data['channel'], $data['template_id'], $data['subject'], $data['body'], DB::normalize($data['wa_template']), $data['sms_optout_suffix'],
+                DB::normalize($data['audience']), DB::now(), $id, Tenant::id()]
         )->rowCount();
         if (!$done) {
             return $this->redirect('/campaigns/' . $id, 'This campaign has started sending and can no longer be edited.', 'error');
@@ -342,12 +365,23 @@ final class CampaignController extends Controller
             'name' => 'required|max:190',
             'channel' => 'required|in:' . implode(',', array_keys(Campaigns::CHANNELS)),
             'subject' => 'nullable|max:255',
-            'body' => 'required|max:20000',
+            'body' => 'nullable|max:20000',
         ], ['body' => 'Message']);
         if ($v['channel'] === 'email' && trim((string) ($v['subject'] ?? '')) === '') {
             throw new ValidationException(['subject' => 'Subject is required for email templates.'], $request->all());
         }
-        return ['name' => $v['name'], 'channel' => $v['channel'], 'subject' => $v['channel'] === 'email' ? $v['subject'] : null, 'body' => $v['body']];
+        // WhatsApp templates may also carry the approved Meta template (name, language, ordered body parameters).
+        $waTemplate = null;
+        if ($v['channel'] === 'whatsapp') {
+            [$waTemplate, $waError] = Campaigns::waTemplateFromInput($request->input('wa_template'));
+            if ($waError) {
+                throw new ValidationException(['wa_template' => $waError], $request->all());
+            }
+        }
+        if ($waTemplate === null && trim((string) ($v['body'] ?? '')) === '') {
+            throw new ValidationException(['body' => 'Message is required.'], $request->all());
+        }
+        return ['name' => $v['name'], 'channel' => $v['channel'], 'subject' => $v['channel'] === 'email' ? $v['subject'] : null, 'body' => (string) ($v['body'] ?? ''), 'wa_template' => $waTemplate];
     }
 
     public function storeTemplate(Request $request): Response

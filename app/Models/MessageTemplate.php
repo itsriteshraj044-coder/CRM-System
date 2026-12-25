@@ -8,5 +8,6 @@ use App\Core\Model;
 final class MessageTemplate extends Model
 {
     protected static string $table = 'message_templates';
-    protected static array $fillable = ['name', 'channel', 'subject', 'body', 'created_by'];
+    protected static array $json = ['wa_template'];
+    protected static array $fillable = ['name', 'channel', 'subject', 'body', 'wa_template', 'created_by'];
 }

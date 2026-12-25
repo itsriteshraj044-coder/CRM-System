@@ -64,6 +64,9 @@ echo View::partial('partials/head', [
           <a href="<?= e(url('/leads/create')) ?>" class="btn btn-primary hide-sm" style="height:48px;padding:0 22px"><?= icon('plus', 'sm') ?> New lead</a>
         <?php endif; ?>
         <button class="icon-btn" data-theme-toggle aria-label="Toggle dark mode" title="Toggle theme"><?= icon('moon') ?></button>
+        <?php if (\App\Core\Modules::enabled('inbox') && can('inbox.view')): ?>
+          <a class="icon-btn" href="<?= e(url('/inbox')) ?>" id="inbox-btn" data-unread-url="<?= e(url('/inbox/unread-count')) ?>" aria-label="Inbox" title="Inbox"><?= icon('inbox') ?><span class="dot hidden" id="inbox-dot">0</span></a>
+        <?php endif; ?>
         <div class="dropdown" id="notif-dropdown">
           <button class="icon-btn" data-dropdown aria-label="Notifications"><?= icon('bell') ?><span class="dot hidden" id="notif-dot">0</span></button>
           <div class="dropdown-menu notif-menu" id="notif-menu">

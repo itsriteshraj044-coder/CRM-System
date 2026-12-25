@@ -173,7 +173,16 @@ $sample = ['org_name' => $orgName] + Campaigns::PLACEHOLDERS;
       <div class="card-body">
         <div class="cmp-msg">
           <?php if ($c['channel'] === 'email'): ?><div class="subj"><?= e(Campaigns::render((string) $c['subject'], $sample)) ?></div><?php endif; ?>
-          <div class="body"><?= e(Campaigns::render((string) $c['body'], $sample)) ?></div>
+          <?php if ($c['channel'] === 'whatsapp' && Campaigns::hasWaTemplate($c)): $waMsg = Campaigns::waTemplateMessage(Campaigns::waTemplateOf($c), $sample); ?>
+            <div class="subj">WhatsApp template: <?= e($waMsg['template']) ?> (<?= e($waMsg['language']) ?>)</div>
+            <div class="body"><?php foreach ($waMsg['params'] as $i => $p): ?>{{<?= $i + 1 ?>}} = <?= e($p) ?>
+<?php endforeach; ?></div>
+            <?php if (trim((string) $c['body']) !== ''): ?><div class="xs subtle mt-2">Internal note: <?= e((string) $c['body']) ?></div><?php endif; ?>
+          <?php elseif ($c['channel'] === 'sms'): ?>
+            <div class="body"><?= e(Campaigns::smsText((string) $c['body'], $sample, (int) ($c['sms_optout_suffix'] ?? 1) === 1)) ?></div>
+          <?php else: ?>
+            <div class="body"><?= e(Campaigns::render((string) $c['body'], $sample)) ?></div>
+          <?php endif; ?>
         </div>
       </div>
     </div>

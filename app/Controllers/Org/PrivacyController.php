@@ -73,6 +73,8 @@ final class PrivacyController extends Controller
             DB::delete('attachments', ['organization_id' => $org, 'attachable_type' => $type, 'attachable_id' => $id]);
             DB::query("UPDATE message_logs SET recipient = 'erased', subject = NULL, body = NULL WHERE organization_id = ? AND related_type = ? AND related_id = ?", [$org, $type, $id]);
             DB::query("UPDATE activities SET body = NULL, meta = NULL WHERE organization_id = ? AND subject_type = ? AND subject_id = ?", [$org, $type, $id]);
+            // Unified Inbox: threads linked to the record or using its email / phone lose address and preview.
+            \App\Services\Inbox::erase($type, $id, $record['email'] ?? null, $record['phone'] ?? null, $record['mobile'] ?? null);
             DB::insert('privacy_requests', [
                 'organization_id' => $org, 'subject_type' => $type, 'subject_id' => $id, 'subject_email' => null,
                 'type' => 'erasure', 'status' => 'completed', 'requested_by' => Auth::id(), 'notes' => 'Personal data anonymised', 'created_at' => DB::now(),

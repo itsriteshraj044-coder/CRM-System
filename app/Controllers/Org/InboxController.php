@@ -41,7 +41,9 @@ final class InboxController extends Controller
     {
         Auth::authorize('inbox.view');
         $thread = $this->visible($id);
+        Inbox::markRead($id); // per-user read state: other users keep their own unread messages
         if ((int) $thread['unread_count'] > 0) {
+            // Legacy shared counter ("nobody has opened this yet").
             DB::update('inbox_threads', ['unread_count' => 0], ['id' => $id, 'organization_id' => Tenant::id()]);
             $thread['unread_count'] = 0;
         }
@@ -75,7 +77,7 @@ final class InboxController extends Controller
         }
         switch ($box) {
             case 'unread':
-                $where[] = "t.status = 'open' AND t.unread_count > 0";
+                $where[] = "t.status = 'open' AND " . Inbox::UNREAD_COND;
                 break;
             case 'mine':
                 $where[] = "t.status = 'open' AND t.assigned_to = ?";
@@ -93,7 +95,8 @@ final class InboxController extends Controller
             array_push($params, $like, $like, $like, $like, $like, $like);
         }
         $rows = DB::select(
-            'SELECT t.*, ' . Inbox::RECORD_COLUMNS . ', u.name AS assignee_name FROM inbox_threads t ' . Inbox::RECORD_JOINS . '
+            'SELECT t.*, ' . Inbox::RECORD_COLUMNS . ', u.name AS assignee_name, IF(' . Inbox::UNREAD_COND . ', ' . Inbox::UNREAD_COUNT . ', 0) AS my_unread
+             FROM inbox_threads t ' . Inbox::RECORD_JOINS . ' ' . Inbox::readJoin() . '
              LEFT JOIN users u ON u.id = t.assigned_to
              WHERE ' . implode(' AND ', $where) . '
              ORDER BY t.last_message_at IS NULL, t.last_message_at DESC, t.id DESC
@@ -107,8 +110,12 @@ final class InboxController extends Controller
             'title' => 'Inbox', 'threads' => $rows, 'more' => $more, 'page' => $page, 'thread' => $thread,
             'filters' => array_filter(['channel' => $channel, 'box' => $box, 'q' => $search], fn ($v) => $v !== ''),
             'channel' => $channel, 'box' => $box, 'search' => $search, 'unread' => Inbox::unreadCounts(),
-            'messages' => [], 'users' => [], 'reply' => null, 'windowLeft' => 0,
+            'messages' => [], 'users' => [], 'reply' => null, 'windowLeft' => 0, 'smsWebhook' => null,
         ];
+        // Admins see the Twilio inbound SMS webhook URL (the per-organization key is generated on first view).
+        if (Modules::enabled('sms') && Auth::can('integrations.manage')) {
+            $data['smsWebhook'] = Inbox::smsWebhookUrl((string) Inbox::smsWebhookKey());
+        }
         if ($thread) {
             $messages = DB::select(
                 'SELECT m.id, m.channel, m.direction, m.subject, m.body, m.status, m.error, m.user_id, m.created_at, u.name AS user_name
@@ -116,7 +123,19 @@ final class InboxController extends Controller
                  WHERE m.organization_id = ? AND m.thread_id = ? ORDER BY m.created_at DESC, m.id DESC LIMIT 200',
                 [$org, (int) $thread['id']]
             );
-            $data['messages'] = array_reverse($messages);
+            $messages = array_reverse($messages);
+            $events = Inbox::events((int) $thread['id']);
+            if ($events) {
+                // System notes (opt-out / opt-in) interleaved with the messages by time; usort is stable.
+                $first = $messages[0]['created_at'] ?? null;
+                foreach ($events as $ev) {
+                    if (count($messages) < 200 || $first === null || $ev['created_at'] >= $first) {
+                        $messages[] = ['kind' => 'event'] + $ev;
+                    }
+                }
+                usort($messages, fn ($a, $b) => strcmp((string) $a['created_at'], (string) $b['created_at']));
+            }
+            $data['messages'] = $messages;
             $data['users'] = DB::select("SELECT id, name FROM users WHERE organization_id = ? AND status = 'active' AND deleted_at IS NULL ORDER BY name", [$org]);
             $data['reply'] = self::replyState($thread);
             $data['windowLeft'] = $thread['channel'] === 'whatsapp' ? Inbox::whatsappWindowLeft($thread) : 0;
@@ -256,11 +275,13 @@ final class InboxController extends Controller
         Auth::authorize('inbox.view');
         $t = $this->visible($id);
         $unread = $request->bool('unread');
+        // Per user: only the current user's read state changes.
+        $unread ? Inbox::markUnread($id) : Inbox::markRead($id);
         DB::update('inbox_threads', ['unread_count' => $unread ? max(1, (int) $t['unread_count']) : 0], ['id' => $id, 'organization_id' => Tenant::id()]);
         return $this->done($request, $unread ? 'Marked as unread.' : 'Marked as read.', $unread ? '/inbox' : '/inbox/' . $id);
     }
 
-    /** Small JSON endpoint for a topbar badge. */
+    /** Small JSON endpoint for the topbar badge: the current user's unread conversations / messages. */
     public function unreadCount(Request $request): Response
     {
         Auth::authorize('inbox.view');

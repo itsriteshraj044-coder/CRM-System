@@ -117,6 +117,17 @@
     });
   }
 
+  // ---------- inbox unread badge (topbar) ----------
+  async function loadInboxUnread() {
+    const btn = $('#inbox-btn'), dot = $('#inbox-dot'); if (!btn || !dot) return;
+    try {
+      const data = await api(btn.dataset.unreadUrl);
+      const n = Number(data.threads) || 0;
+      dot.textContent = n > 99 ? '99+' : n; dot.classList.toggle('hidden', !n);
+      btn.title = n ? 'Inbox: ' + n + ' unread conversation' + (n === 1 ? '' : 's') : 'Inbox';
+    } catch (e) { /* silent */ }
+  }
+
   // ---------- notifications ----------
   async function loadNotifications() {
     const menu = $('#notif-menu'); if (!menu) return;
@@ -320,6 +331,7 @@
     initKanban();
     initBulk();
     if ($('#notif-menu')) { loadNotifications(); setInterval(loadNotifications, 60000); }
+    if ($('#inbox-btn')) { loadInboxUnread(); setInterval(loadInboxUnread, 60000); }
     if (location.hash) { const tab = $('[data-tab="' + location.hash.slice(1) + '"]'); if (tab) tab.click(); }
     $$('.alert[data-autohide]').forEach(a => setTimeout(() => { a.style.transition = 'opacity .4s'; a.style.opacity = '0'; setTimeout(() => a.remove(), 400); }, 5000));
   });
