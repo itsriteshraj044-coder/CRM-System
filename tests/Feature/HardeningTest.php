@@ -104,4 +104,20 @@ return [
         $c->loginAs($fx['adminA']);
         Assert::contains('Hidden Colleague Deal', $c->get('/contacts/' . $contact)->body, 'admin still sees everything');
     },
+    'automation does not run for suspended organizations' => function (TestClient $c, array $fx) {
+        $org = $fx['orgB'];
+        $wf = DB::insert('automation_workflows', ['organization_id' => $org, 'name' => 'Hard wait', 'trigger_event' => 'lead.created', 'actions' => '[]', 'is_active' => 1, 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        $job = DB::insert('automation_queue', ['organization_id' => $org, 'workflow_id' => $wf, 'subject_type' => 'lead', 'subject_id' => 1, 'step_index' => 0, 'context' => '{}', 'run_at' => gmdate('Y-m-d H:i:s', time() - 60), 'status' => 'pending', 'created_at' => DB::now()]);
+        $prev = DB::value('SELECT status FROM organizations WHERE id = ?', [$org]);
+        DB::query("UPDATE organizations SET status = 'suspended' WHERE id = ?", [$org]);
+        try {
+            App\Services\Automation\Automation::cron();
+            Assert::equals('pending', DB::value('SELECT status FROM automation_queue WHERE id = ?', [$job]), 'suspended org: step waits');
+        } finally {
+            DB::query('UPDATE organizations SET status = ? WHERE id = ?', [$prev, $org]);
+        }
+        App\Services\Automation\Automation::cron();
+        Assert::true(DB::value('SELECT status FROM automation_queue WHERE id = ?', [$job]) !== 'pending', 'runs again once reactivated');
+        DB::query('DELETE FROM automation_workflows WHERE id = ?', [$wf]);
+    },
 ];

@@ -162,7 +162,9 @@ final class Automation
             [gmdate('Y-m-d H:i:s', time() - self::STUCK_MINUTES * 60)]
         )->rowCount();
         // 1) queued (delayed) steps
-        $due = DB::select("SELECT * FROM automation_queue WHERE status = 'pending' AND run_at <= UTC_TIMESTAMP() ORDER BY run_at LIMIT 200");
+        // Suspended / cancelled / deleted organizations send nothing; their delayed steps wait until reactivation.
+        $due = DB::select("SELECT q.* FROM automation_queue q JOIN organizations o ON o.id = q.organization_id AND o.status IN ('active','trial') AND o.deleted_at IS NULL
+                           WHERE q.status = 'pending' AND q.run_at <= UTC_TIMESTAMP() ORDER BY q.run_at LIMIT 200");
         foreach ($due as $job) {
             $claimed = DB::query("UPDATE automation_queue SET status = 'running', attempts = attempts + 1, started_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'pending'", [$job['id']])->rowCount();
             if (!$claimed) {
@@ -194,7 +196,8 @@ final class Automation
         }
 
         // 2) time-based triggers
-        $wfs = DB::select("SELECT * FROM automation_workflows WHERE is_active = 1 AND trigger_event IN ('lead.not_contacted','lead.follow_up_due','task.overdue')");
+        $wfs = DB::select("SELECT w.* FROM automation_workflows w JOIN organizations o ON o.id = w.organization_id AND o.status IN ('active','trial') AND o.deleted_at IS NULL
+                           WHERE w.is_active = 1 AND w.trigger_event IN ('lead.not_contacted','lead.follow_up_due','task.overdue')");
         foreach ($wfs as $wf) {
             Tenant::run((int) $wf['organization_id'], function () use ($wf, &$stats) {
                 if (!Modules::enabled('automation')) {
