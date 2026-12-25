@@ -185,14 +185,28 @@ final class Actions
         }
     }
 
-    private static function publicPayload(array $s): array
+    /**
+     * Fields an outbound webhook may carry. Anything else on the record (internal ids, owner email, consent
+     * metadata, Meta raw answers, tokens, soft-delete flags, columns added in the future...) is never sent.
+     */
+    public const PAYLOAD_FIELDS = [
+        'id', 'first_name', 'last_name', 'full_name', 'contact_name', 'email', 'phone', 'mobile', 'company_name', 'job_title',
+        'city', 'state', 'country', 'title', 'status', 'status_name', 'stage_name', 'pipeline_name', 'source_name', 'product_name',
+        'priority', 'value', 'currency', 'score', 'owner_name', 'expected_close_date', 'due_at', 'won_at', 'lost_at', 'created_at',
+        'custom', 'meta_campaign_name', 'meta_adset_name', 'meta_ad_name', 'meta_platform', 'utm_source', 'utm_medium', 'utm_campaign',
+    ];
+
+    public static function publicPayload(array $s): array
     {
-        unset($s['organization_id'], $s['owner_email']);
-        foreach (['custom', 'meta_answers'] as $k) {
-            if (isset($s[$k]) && is_string($s[$k])) {
-                $s[$k] = json_decode($s[$k], true);
+        $out = [];
+        foreach (self::PAYLOAD_FIELDS as $k) {
+            if (array_key_exists($k, $s)) {
+                $out[$k] = $s[$k];
             }
         }
-        return $s;
+        if (isset($out['custom']) && is_string($out['custom'])) {
+            $out['custom'] = json_decode($out['custom'], true);
+        }
+        return $out;
     }
 }
