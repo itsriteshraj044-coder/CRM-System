@@ -19,6 +19,7 @@ final class Navigation
     {
         return [
             'dashboard'   => ['Dashboard', 'layout-dashboard', '/dashboard', 'dashboard.view', null, 'main'],
+            'inbox'       => ['Inbox', 'inbox', '/inbox', 'inbox.view', 'inbox', 'main'],
             'leads'       => ['Leads', 'users-round', '/leads', 'leads.view', 'leads', 'main'],
             'pipeline'    => ['Pipeline', 'kanban-square', '/deals/board', 'deals.view', 'deals', 'main'],
             'deals'       => ['Deals', 'handshake', '/deals', 'deals.view', 'deals', 'main'],
@@ -32,15 +33,20 @@ final class Navigation
             'products'    => ['Products', 'package', '/products', 'products.view', 'products', 'work'],
             'tickets'     => ['Support Tickets', 'life-buoy', '/tickets', 'tickets.view', 'helpdesk', 'work'],
             'targets'     => ['Sales Targets', 'target', '/targets', 'targets.view', 'targets', 'work'],
+            'projects'    => ['Projects', 'folder-kanban', '/projects', 'projects.view', 'projects', 'work'],
+            'documents'   => ['Documents & E-Sign', 'file-signature', '/documents', 'documents.view', 'documents', 'work'],
             'reports'     => ['Reports', 'bar-chart-3', '/reports', 'reports.view', 'reports', 'work'],
             'meta'        => ['Meta Lead Ads', 'facebook', '/integrations/meta', 'meta.view', 'meta_leads', 'growth'],
             'automation'  => ['Automation', 'zap', '/automation', 'automation.view', 'automation', 'growth'],
+            'campaigns'   => ['Campaigns', 'megaphone', '/campaigns', 'campaigns.view', 'campaigns', 'growth'],
             'assignment'  => ['Lead Assignment', 'shuffle', '/assignment-rules', 'leads.assign', 'leads', 'growth'],
             'integrations' => ['Integrations', 'plug', '/integrations', 'integrations.view', null, 'growth'],
             'users'       => ['Employees', 'user-cog', '/users', 'users.view', null, 'admin'],
             'teams'       => ['Teams', 'users', '/teams', 'teams.view', null, 'admin'],
             'roles'       => ['Roles & Permissions', 'shield-check', '/roles', 'roles.view', null, 'admin'],
             'settings'    => ['Settings', 'settings', '/settings', 'settings.manage', null, 'admin'],
+            'payments'    => ['Payment Gateways', 'credit-card', '/payment-gateways', 'payments.manage', 'online_payments', 'admin'],
+            'portal'      => ['Customer Portal', 'globe', '/portal-settings', 'portal.manage', 'portal', 'admin'],
             'billing'     => ['Billing', 'credit-card', '/billing', 'billing.view', null, 'admin'],
             'audit'       => ['Audit Log', 'scroll-text', '/audit-log', 'audit.view', null, 'admin'],
         ];
