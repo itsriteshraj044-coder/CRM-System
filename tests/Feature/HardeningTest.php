@@ -168,4 +168,20 @@ return [
         Assert::true((bool) DB::value("SELECT id FROM notes WHERE organization_id = ? AND notable_type = 'lead' AND notable_id = ? AND body = 'Converted-by-automation'", [$org, $lead]), 'workflow ran');
         DB::query('DELETE FROM automation_workflows WHERE id = ?', [$wf]);
     },
+    'login: per-account limit holds even when attempts come from many IPs' => function (TestClient $c, array $fx) {
+        $email = 'sales@b.test';
+        $try = fn (string $pw, int $n) => $c->request('POST', '/login', ['email' => $email, 'password' => $pw], ['REMOTE_ADDR' => '198.51.100.' . $n]);
+        try {
+            for ($i = 1; $i <= App\Controllers\Auth\LoginController::ACCOUNT_MAX_FAILS; $i++) {
+                $try('Wrong-pass-' . $i, $i);
+            }
+            $try('Secret123', 250); // correct password, fresh IP
+            Assert::true(!App\Core\Session::get('auth_user_id'), 'account is locked after too many failures from any IP');
+        } finally {
+            DB::query('DELETE FROM rate_limits');
+        }
+        $c->logout();
+        $try('Secret123', 251);
+        Assert::equals($fx['salesB'], (int) App\Core\Session::get('auth_user_id'), 'works again once the counter is cleared');
+    },
 ];

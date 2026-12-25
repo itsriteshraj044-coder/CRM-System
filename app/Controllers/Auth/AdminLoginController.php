@@ -27,16 +27,20 @@ final class AdminLoginController extends Controller
     {
         $data = Validator::validate($request->all(), ['email' => 'required|email', 'password' => 'required|max:200']);
         $key = 'admin-login:' . $request->ip();
-        if (RateLimiter::tooMany($key, 5)) {
+        $acct = LoginController::accountKey('admin', $data['email']);
+        if (RateLimiter::tooMany($key, 5) || RateLimiter::tooMany($acct, 10)) {
             return $this->back($request, 'Too many failed attempts. Try again later.', 'error', '/admin/login');
         }
         $admin = DB::first('SELECT * FROM super_admins WHERE email = ?', [$data['email']]);
-        if (!$admin || !password_verify($data['password'], $admin['password']) || $admin['status'] !== 'active') {
+        $valid = password_verify($data['password'], $admin['password'] ?? LoginController::DUMMY_HASH);
+        if (!$admin || !$valid || $admin['status'] !== 'active') {
             RateLimiter::attempt($key, 5, 1800);
+            RateLimiter::attempt($acct, 10, 1800);
             Session::flash('_old', ['email' => $data['email']]);
             return $this->back($request, 'Invalid credentials.', 'error', '/admin/login');
         }
         RateLimiter::clear($key);
+        RateLimiter::clear($acct);
         Auth::loginAdmin($admin);
         Audit::log('admin.login', 'super_admin', (int) $admin['id'], 'Super admin signed in');
         return Response::redirect('/admin');
