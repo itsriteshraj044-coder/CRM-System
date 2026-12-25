@@ -8,7 +8,8 @@ use App\Core\Response;
 /**
  * CSV and Excel export. Excel files are real Office Open XML workbooks (.xlsx), zipped by the built-in
  * App\Services\Zip so no PHP zip extension is needed (shared-hosting friendly).
- * Cells starting with = + - @ are prefixed to prevent CSV/formula injection.
+ * Cells (headers included) whose first non-blank character is = + - @, or that start with a control character,
+ * are prefixed with ' to prevent CSV/formula injection.
  */
 final class Exporter
 {
@@ -38,7 +39,7 @@ final class Exporter
             if ($isNum) {
                 return '<c r="' . $ref . '"><v>' . $x($v) . '</v></c>';
             }
-            return '<c r="' . $ref . '" t="inlineStr"' . ($header ? ' s="1"' : '') . '><is><t xml:space="preserve">' . $x($header ? $v : self::safe($v)) . '</t></is></c>';
+            return '<c r="' . $ref . '" t="inlineStr"' . ($header ? ' s="1"' : '') . '><is><t xml:space="preserve">' . $x(self::safe($v)) . '</t></is></c>';
         };
         $keys = array_keys($headers);
         $data = '<row r="1">';
@@ -74,7 +75,8 @@ final class Exporter
     {
         $fh = fopen('php://temp', 'r+');
         fwrite($fh, "\xEF\xBB\xBF"); // UTF-8 BOM for Excel
-        fputcsv($fh, array_values($headers), ',', '"', '');
+        // Headers can contain user text (custom field labels), so they are sanitised like any other cell.
+        fputcsv($fh, array_map([self::class, 'safe'], array_values($headers)), ',', '"', '');
         foreach ($rows as $row) {
             $line = [];
             foreach (array_keys($headers) as $k) {
@@ -88,9 +90,21 @@ final class Exporter
         return $out;
     }
 
-    private static function safe(mixed $v): string
+    /**
+     * Neutralise spreadsheet formulas: a cell whose first non-whitespace/control character is = + - @ (or that
+     * starts with a tab / CR / LF / other control character) is prefixed with an apostrophe. Plain numbers such as
+     * "-5" or "+15551234567" stay untouched.
+     */
+    public static function safe(mixed $v): string
     {
         $s = is_array($v) ? implode(', ', $v) : (string) $v;
-        return $s !== '' && in_array($s[0], ['=', '+', '-', '@', "\t", "\r"], true) && !is_numeric($s) ? "'" . $s : $s;
+        if ($s === '' || is_numeric($s)) {
+            return $s;
+        }
+        $hit = preg_match('/^[\x00-\x20\x7F\x{00A0}\x{3000}]*[=+\-@]|^[\x00-\x1F\x7F]/u', $s);
+        if ($hit === false) { // not valid UTF-8: byte-wise check
+            $hit = preg_match('/^[\x00-\x20\x7F]*[=+\-@]|^[\x00-\x1F\x7F]/', $s);
+        }
+        return $hit ? "'" . $s : $s;
     }
 }
