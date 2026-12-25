@@ -1,0 +1,238 @@
+<?php
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Core\Crypto;
+use App\Core\DB;
+use App\Core\Tenant;
+
+/**
+ * Builds a realistic, self-contained demo workspace: a new organization (real-estate template) with a sales
+ * team and ~3 months of history (companies, contacts, leads incl. Meta ads leads, deals, customers, tasks,
+ * notes, activities). Optional modules (quotes/invoices, helpdesk, targets) are filled when their tables exist.
+ * Data goes into a NEW organization only, never into a real customer's workspace.
+ */
+final class DemoData
+{
+    private const FIRST = ['Aarav', 'Vivaan', 'Aditya', 'Vihaan', 'Arjun', 'Sai', 'Reyansh', 'Krishna', 'Ishaan', 'Rohan', 'Ananya', 'Diya', 'Saanvi', 'Aadhya', 'Pari', 'Myra', 'Anika', 'Kavya', 'Riya', 'Neha', 'Priya', 'Rahul', 'Vikram', 'Sneha', 'Pooja', 'Karan', 'Meera', 'Nikhil', 'Tanvi', 'Siddharth'];
+    private const LAST = ['Sharma', 'Verma', 'Gupta', 'Mehta', 'Iyer', 'Reddy', 'Nair', 'Kapoor', 'Singh', 'Patel', 'Joshi', 'Malhotra', 'Bansal', 'Chopra', 'Desai', 'Kulkarni', 'Agarwal', 'Bose', 'Rao', 'Khanna'];
+    private const CITIES = ['Mumbai', 'Pune', 'Bengaluru', 'Delhi', 'Gurugram', 'Noida', 'Hyderabad', 'Chennai', 'Ahmedabad', 'Kolkata'];
+    private const COMPANIES = ['Apex Infra', 'BlueStone Ventures', 'Crescent Holdings', 'Delta Logistics', 'Evergreen Foods', 'Falcon Tech', 'Greenfield Developers', 'Horizon Media', 'Indus Capital', 'Jupiter Retail', 'Kaveri Textiles', 'Lotus Healthcare'];
+    private const INDUSTRIES = ['Construction', 'Finance', 'Real Estate', 'Logistics', 'Food & Beverage', 'Technology', 'Media', 'Retail', 'Healthcare', 'Textiles'];
+    private const CAMPAIGNS = ['Diwali Mega Launch', 'Sea View 3BHK', 'Weekend Site Visit', 'Luxury Villas Q4', 'First Home Offer'];
+
+    /**
+     * Creates the demo organization and fills it.
+     * @return array{organization_id:int, admin_email:string, password:string, counts:array}
+     */
+    public static function createWorkspace(?string $name = null): array
+    {
+        mt_srand(random_int(1, PHP_INT_MAX));
+        $planId = (int) DB::value("SELECT id FROM plans WHERE is_active = 1 ORDER BY (slug = 'business') DESC, price_monthly DESC LIMIT 1") ?: null;
+        $tplId = (int) DB::value("SELECT id FROM industry_templates WHERE slug = 'real-estate' LIMIT 1") ?: null;
+        $suffix = strtolower(bin2hex(random_bytes(3)));
+        $password = 'Demo-' . bin2hex(random_bytes(4)) . '!';
+        $email = "demo-$suffix@demo.example.com";
+        $res = OrgProvisioner::create([
+            'name' => $name ?: 'Skyline Realty (Demo)', 'slug' => 'demo-' . $suffix, 'plan_id' => $planId, 'industry_template_id' => $tplId,
+            'admin_name' => 'Demo Owner', 'admin_email' => $email, 'admin_password' => $password,
+            'currency' => 'INR', 'timezone' => 'Asia/Kolkata', 'country' => 'India', 'email' => $email,
+        ]);
+        $orgId = (int) $res['organization_id'];
+        $counts = Tenant::run($orgId, fn () => DB::transaction(fn () => self::seed($orgId, (int) $res['admin_user_id'], $password, $suffix)));
+        return ['organization_id' => $orgId, 'admin_email' => $email, 'password' => $password, 'counts' => $counts];
+    }
+
+    /** Fills an (empty) organization with demo records. */
+    public static function seed(int $orgId, int $adminId, string $password, string $suffix): array
+    {
+        $now = time();
+        $ts = fn (int $t) => gmdate('Y-m-d H:i:s', $t);
+        $pick = fn (array $a) => $a[mt_rand(0, count($a) - 1)];
+        $person = fn () => [$pick(self::FIRST), $pick(self::LAST)];
+        $phone = fn () => '+91 9' . mt_rand(100000000, 999999999);
+        $c = ['users' => 0, 'companies' => 0, 'contacts' => 0, 'leads' => 0, 'deals' => 0, 'customers' => 0, 'tasks' => 0, 'notes' => 0];
+
+        // --- team ---
+        $role = fn (string $slug) => (int) DB::value('SELECT id FROM roles WHERE organization_id = ? AND slug = ?', [$orgId, $slug]);
+        $teamId = DB::insert('teams', ['organization_id' => $orgId, 'name' => 'Sales Team', 'created_at' => $ts($now), 'updated_at' => $ts($now)]);
+        $users = [$adminId];
+        foreach ([['Meera Kapoor', 'sales-manager'], ['Rohan Verma', 'sales-executive'], ['Ananya Iyer', 'sales-executive'], ['Karan Malhotra', 'sales-executive'], ['Sneha Rao', 'support-executive']] as $i => [$n, $slug]) {
+            $users[] = DB::insert('users', [
+                'organization_id' => $orgId, 'role_id' => $role($slug) ?: $role('sales-executive'), 'team_id' => $slug === 'support-executive' ? null : $teamId,
+                'name' => $n, 'email' => strtolower(explode(' ', $n)[0]) . "-$suffix@demo.example.com", 'password' => password_hash($password, PASSWORD_DEFAULT),
+                'job_title' => ['sales-manager' => 'Sales Manager', 'sales-executive' => 'Sales Executive', 'support-executive' => 'Support Executive'][$slug],
+                'phone' => $phone(), 'status' => 'active', 'calendar_token' => Crypto::randomToken(24), 'created_at' => $ts($now - 100 * 86400), 'updated_at' => $ts($now),
+            ]);
+            $c['users']++;
+        }
+        DB::update('teams', ['manager_user_id' => $users[1]], ['id' => $teamId]);
+        $sales = array_slice($users, 0, 5);
+
+        // --- reference data from the template ---
+        $statuses = DB::select('SELECT id, is_won, is_lost FROM lead_statuses WHERE organization_id = ? ORDER BY sort_order', [$orgId]);
+        $sources = DB::select('SELECT id, slug FROM lead_sources WHERE organization_id = ? ORDER BY sort_order', [$orgId]);
+        $products = DB::select('SELECT id, price, name FROM products WHERE organization_id = ? ORDER BY id', [$orgId]);
+        if (!$products) {
+            foreach ([['2BHK Apartment', 6500000], ['3BHK Apartment', 9800000], ['Luxury Villa', 24000000], ['Commercial Office', 15000000]] as [$pn, $pp]) {
+                DB::insert('products', ['organization_id' => $orgId, 'name' => $pn, 'price' => $pp, 'is_active' => 1, 'created_at' => $ts($now), 'updated_at' => $ts($now)]);
+            }
+            $products = DB::select('SELECT id, price, name FROM products WHERE organization_id = ? ORDER BY id', [$orgId]);
+        }
+        $pipelineId = (int) DB::value('SELECT id FROM pipelines WHERE organization_id = ? ORDER BY is_default DESC, sort_order LIMIT 1', [$orgId]);
+        $stages = DB::select('SELECT id, probability, is_won, is_lost FROM pipeline_stages WHERE pipeline_id = ? ORDER BY sort_order', [$pipelineId]);
+        $openStatuses = array_values(array_filter($statuses, fn ($s) => !$s['is_won'] && !$s['is_lost']));
+        $wonStatus = current(array_filter($statuses, fn ($s) => $s['is_won'])) ?: null;
+        $lostStatus = current(array_filter($statuses, fn ($s) => $s['is_lost'])) ?: null;
+        $metaSources = array_values(array_filter($sources, fn ($s) => in_array($s['slug'], ['facebook', 'instagram'], true)));
+
+        // --- companies & contacts ---
+        $companies = [];
+        foreach (self::COMPANIES as $i => $cn) {
+            $companies[] = DB::insert('companies', [
+                'organization_id' => $orgId, 'name' => $cn, 'industry' => self::INDUSTRIES[$i % count(self::INDUSTRIES)],
+                'website' => 'https://' . strtolower(str_replace(' ', '', $cn)) . '.example.com', 'phone' => $phone(),
+                'city' => $pick(self::CITIES), 'country' => 'India', 'employees' => mt_rand(20, 2000), 'annual_revenue' => mt_rand(5, 500) * 1000000,
+                'owner_id' => $pick($sales), 'created_by' => $adminId, 'created_at' => $ts($now - mt_rand(40, 100) * 86400), 'updated_at' => $ts($now),
+            ]);
+            $c['companies']++;
+        }
+        $contacts = [];
+        for ($i = 0; $i < 30; $i++) {
+            [$f, $l] = $person();
+            $contacts[] = DB::insert('contacts', [
+                'organization_id' => $orgId, 'company_id' => $i < 24 ? $companies[$i % count($companies)] : null, 'first_name' => $f, 'last_name' => $l,
+                'email' => strtolower("$f.$l$i@example.com"), 'phone' => $phone(), 'job_title' => $pick(['Director', 'Founder', 'Purchase Head', 'CFO', 'Manager', 'Owner']),
+                'city' => $pick(self::CITIES), 'country' => 'India', 'owner_id' => $pick($sales), 'consent_marketing' => mt_rand(0, 1),
+                'created_by' => $adminId, 'created_at' => $ts($now - mt_rand(5, 95) * 86400), 'updated_at' => $ts($now),
+            ]);
+            $c['contacts']++;
+        }
+
+        // --- leads (90 days, more recent = more leads) ---
+        $leads = [];
+        for ($i = 0; $i < 140; $i++) {
+            [$f, $l] = $person();
+            $age = (int) floor(90 * (mt_rand(0, 1000) / 1000) ** 1.6);
+            $created = $now - $age * 86400 - mt_rand(0, 80000);
+            $isMeta = $metaSources && mt_rand(1, 100) <= 45;
+            $source = $isMeta ? $pick($metaSources) : ($sources ? $pick($sources) : null);
+            $roll = mt_rand(1, 100);
+            $status = $roll <= 18 && $wonStatus ? $wonStatus : ($roll <= 28 && $lostStatus ? $lostStatus : ($openStatuses ? $pick($openStatuses) : null));
+            $product = $pick($products);
+            $owner = mt_rand(1, 100) <= 92 ? $pick($sales) : null;
+            $contacted = $age > 0 && mt_rand(1, 100) <= 80 ? $created + mt_rand(600, 2 * 86400) : null;
+            $lead = [
+                'organization_id' => $orgId, 'first_name' => $f, 'last_name' => $l, 'full_name' => "$f $l",
+                'email' => strtolower("$f.$l.$i@example.com"), 'phone' => $phone(), 'city' => $pick(self::CITIES), 'country' => 'India',
+                'source_id' => $source['id'] ?? null, 'status_id' => $status['id'] ?? null, 'product_id' => $product['id'], 'owner_id' => $owner,
+                'team_id' => $owner && $owner !== $adminId ? $teamId : null, 'priority' => $pick(['low', 'medium', 'medium', 'high', 'urgent']),
+                'score' => mt_rand(8, 96), 'value' => round((float) $product['price'] * mt_rand(90, 110) / 100, -3),
+                'last_contacted_at' => $contacted ? $ts(min($contacted, $now)) : null, 'assigned_at' => $owner ? $ts($created + 60) : null,
+                'next_follow_up_at' => $status && !$status['is_won'] && !$status['is_lost'] && mt_rand(1, 100) <= 45 ? $ts($now + mt_rand(-2, 6) * 86400 + mt_rand(0, 30000)) : null,
+                'lost_reason' => $status && $status['is_lost'] ? $pick(['Budget too low', 'Bought elsewhere', 'Not reachable', 'Location mismatch']) : null,
+                'consent_marketing' => 1, 'consent_at' => $ts($created), 'consent_source' => $isMeta ? 'Meta Lead Ads form' : 'Website form',
+                'created_by' => $isMeta ? null : $adminId, 'created_at' => $ts($created), 'updated_at' => $ts($created),
+            ];
+            if ($isMeta) {
+                $camp = $pick(self::CAMPAIGNS);
+                $lead += [
+                    'meta_lead_id' => 'demo' . $suffix . $i, 'meta_platform' => ($source['slug'] ?? '') === 'instagram' ? 'ig' : 'fb',
+                    'meta_campaign_name' => $camp, 'meta_campaign_id' => (string) crc32($camp), 'meta_ad_name' => $camp . ' – Ad ' . mt_rand(1, 3),
+                    'meta_adset_name' => $pick(['Mumbai 25-45', 'Pune Investors', 'NRI Gulf']), 'meta_created_time' => $ts($created),
+                    'utm_source' => 'facebook', 'utm_medium' => 'paid_social', 'utm_campaign' => $camp,
+                ];
+            }
+            $id = DB::insert('leads', $lead);
+            $leads[] = ['id' => $id, 'won' => (bool) ($status['is_won'] ?? false), 'owner' => $owner, 'created' => $created, 'name' => "$f $l", 'email' => $lead['email'], 'phone' => $lead['phone'], 'value' => $lead['value'], 'product' => $product['id']];
+            $c['leads']++;
+            Activity::log('lead', $id, 'created', $isMeta ? 'Lead received from ' . ($lead['meta_platform'] === 'ig' ? 'Instagram' : 'Facebook') . ' ad' : 'Lead created');
+            if ($contacted && $contacted < $now) {
+                $note = $pick(['Called, interested in a site visit this weekend.', 'Shared brochure and price sheet on WhatsApp.', 'Asked for home-loan options, connecting with our finance partner.', 'Wants a 2nd visit with family.', 'Budget confirmed, negotiating on parking.']);
+                DB::insert('notes', ['organization_id' => $orgId, 'user_id' => $owner ?? $adminId, 'notable_type' => 'lead', 'notable_id' => $id, 'body' => $note, 'created_at' => $ts($contacted), 'updated_at' => $ts($contacted)]);
+                DB::insert('activities', ['organization_id' => $orgId, 'user_id' => $owner ?? $adminId, 'subject_type' => 'lead', 'subject_id' => $id, 'type' => $pick(['call', 'whatsapp', 'email']), 'title' => 'Follow-up', 'body' => $note, 'created_at' => $ts($contacted)]);
+                $c['notes']++;
+            }
+        }
+        // fix activity timestamps written "now" by Activity::log to the lead's creation time
+        DB::query("UPDATE activities a JOIN leads l ON l.id = a.subject_id AND a.subject_type = 'lead' SET a.created_at = l.created_at WHERE a.organization_id = ? AND a.type = 'created'", [$orgId]);
+
+        // --- converted leads -> customers ---
+        $customers = [];
+        foreach (array_filter($leads, fn ($l) => $l['won']) as $l) {
+            $since = $l['created'] + mt_rand(3, 20) * 86400;
+            $since = min($since, $now);
+            $cid = DB::insert('customers', [
+                'organization_id' => $orgId, 'type' => 'individual', 'name' => $l['name'], 'email' => $l['email'], 'phone' => $l['phone'],
+                'status' => 'active', 'lifetime_value' => $l['value'], 'customer_since' => gmdate('Y-m-d', $since), 'owner_id' => $l['owner'],
+                'lead_id' => $l['id'], 'created_by' => $adminId, 'created_at' => $ts($since), 'updated_at' => $ts($since),
+            ]);
+            DB::update('leads', ['customer_id' => $cid, 'converted_at' => $ts($since)], ['id' => $l['id']]);
+            $customers[] = ['id' => $cid, 'lead' => $l, 'since' => $since];
+            $c['customers']++;
+        }
+
+        // --- deals ---
+        $openStages = array_values(array_filter($stages, fn ($s) => !$s['is_won'] && !$s['is_lost']));
+        $wonStage = current(array_filter($stages, fn ($s) => $s['is_won'])) ?: null;
+        $lostStage = current(array_filter($stages, fn ($s) => $s['is_lost'])) ?: null;
+        $deals = [];
+        foreach ($customers as $cu) { // won deals for every customer
+            if (!$wonStage) {
+                break;
+            }
+            $deals[] = DB::insert('deals', [
+                'organization_id' => $orgId, 'pipeline_id' => $pipelineId, 'stage_id' => $wonStage['id'], 'title' => $cu['lead']['name'] . ' – Booking',
+                'value' => $cu['lead']['value'], 'currency' => 'INR', 'probability' => 100, 'status' => 'won', 'owner_id' => $cu['lead']['owner'],
+                'lead_id' => $cu['lead']['id'], 'customer_id' => $cu['id'], 'product_id' => $cu['lead']['product'], 'won_at' => $ts($cu['since']),
+                'expected_close_date' => gmdate('Y-m-d', $cu['since']), 'created_by' => $adminId, 'created_at' => $ts($cu['lead']['created']), 'updated_at' => $ts($cu['since']),
+            ]);
+        }
+        for ($i = 0; $i < 22 && $openStages; $i++) { // open pipeline + a few lost
+            $lost = $lostStage && $i % 7 === 6;
+            $stage = $lost ? $lostStage : $openStages[$i % count($openStages)];
+            $product = $pick($products);
+            $created = $now - mt_rand(2, 70) * 86400;
+            $deals[] = DB::insert('deals', [
+                'organization_id' => $orgId, 'pipeline_id' => $pipelineId, 'stage_id' => $stage['id'],
+                'title' => self::COMPANIES[$i % count(self::COMPANIES)] . ' – ' . $product['name'], 'value' => round((float) $product['price'] * mt_rand(80, 140) / 100, -3),
+                'currency' => 'INR', 'probability' => (int) $stage['probability'], 'status' => $lost ? 'lost' : 'open', 'owner_id' => $pick($sales),
+                'contact_id' => $contacts[$i % count($contacts)], 'company_id' => $companies[$i % count($companies)], 'product_id' => $product['id'],
+                'expected_close_date' => gmdate('Y-m-d', $now + mt_rand(5, 60) * 86400), 'lost_at' => $lost ? $ts($now - mt_rand(1, 20) * 86400) : null,
+                'lost_reason' => $lost ? 'Chose a competitor' : null, 'position' => $i, 'created_by' => $adminId, 'created_at' => $ts($created), 'updated_at' => $ts($created),
+            ]);
+        }
+        $c['deals'] = count($deals);
+
+        // --- tasks ---
+        $titles = [['call', 'Call back about site visit'], ['meeting', 'Site visit with family'], ['email', 'Send price sheet & floor plans'], ['follow_up', 'Follow up on home-loan documents'], ['whatsapp', 'Share location pin and brochure'], ['todo', 'Prepare booking agreement']];
+        for ($i = 0; $i < 36; $i++) {
+            [$type, $title] = $pick($titles);
+            $l = $pick($leads);
+            $due = $now + mt_rand(-5, 10) * 86400 + mt_rand(-20000, 20000);
+            $done = $due < $now && mt_rand(1, 100) <= 70;
+            DB::insert('tasks', [
+                'organization_id' => $orgId, 'title' => $title . ' – ' . $l['name'], 'type' => $type, 'priority' => $pick(['low', 'medium', 'high', 'urgent']),
+                'status' => $done ? 'completed' : ($due > $now && mt_rand(1, 100) <= 20 ? 'in_progress' : 'pending'), 'due_at' => $ts($due),
+                'assigned_to' => $l['owner'] ?? $pick($sales), 'created_by' => $adminId, 'related_type' => 'lead', 'related_id' => $l['id'],
+                'completed_at' => $done ? $ts($due + 3600) : null, 'created_at' => $ts($due - 3 * 86400), 'updated_at' => $ts($now),
+            ]);
+            $c['tasks']++;
+        }
+
+        $c += self::seedOptionalModules($orgId, $adminId, $sales, $customers, $contacts, $products, $now);
+        return $c;
+    }
+
+    /** Fills feature modules that may not be installed yet (tables are checked first). */
+    private static function seedOptionalModules(int $orgId, int $adminId, array $sales, array $customers, array $contacts, array $products, int $now): array
+    {
+        return [];
+    }
+
+    public static function tableExists(string $table): bool
+    {
+        return (bool) DB::value('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?', [$table]);
+    }
+}

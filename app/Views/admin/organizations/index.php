@@ -1,7 +1,10 @@
 <?php $statusColors = ['trial' => '#6366f1', 'active' => '#10b981', 'suspended' => '#f59e0b', 'cancelled' => '#ef4444']; ?>
 <div class="page-head">
   <div><h1>Organizations</h1><p>Client workspaces hosted on the platform. Each one has fully isolated data.</p></div>
-  <div class="page-actions"><a class="btn btn-primary" href="<?= e(url('/admin/organizations/create')) ?>"><?= icon('plus', 'sm') ?> New organization</a></div>
+  <div class="page-actions">
+    <form method="post" action="<?= e(url('/admin/organizations/demo')) ?>" class="inline-form" data-confirm="Create a new demo organization filled with sample leads, deals, contacts and tasks?" data-confirm-style="primary"><?= csrf_field() ?><button class="btn btn-lime"><?= icon('sparkles', 'sm') ?> Create demo workspace</button></form>
+    <a class="btn btn-primary" href="<?= e(url('/admin/organizations/create')) ?>"><?= icon('plus', 'sm') ?> New organization</a>
+  </div>
 </div>
 <div class="card">
   <form class="filters" method="get">

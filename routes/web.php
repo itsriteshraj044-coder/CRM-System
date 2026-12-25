@@ -74,6 +74,7 @@ $router->group(['middleware' => ['web']], function ($router) {
         $router->get('/organizations', [Admin\OrganizationController::class, 'index']);
         $router->get('/organizations/create', [Admin\OrganizationController::class, 'create']);
         $router->post('/organizations', [Admin\OrganizationController::class, 'store']);
+        $router->post('/organizations/demo', [Admin\OrganizationController::class, 'createDemo']);
         $router->get('/organizations/{id}', [Admin\OrganizationController::class, 'show']);
         $router->get('/organizations/{id}/edit', [Admin\OrganizationController::class, 'edit']);
         $router->post('/organizations/{id}', [Admin\OrganizationController::class, 'update']);

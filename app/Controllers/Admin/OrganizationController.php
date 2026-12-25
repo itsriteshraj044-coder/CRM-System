@@ -110,6 +110,19 @@ final class OrganizationController extends AdminController
         return $this->redirect('/admin/organizations/' . $res['organization_id'], 'Organization created with its own CRM workspace.');
     }
 
+    /** One click: a new organization filled with realistic sample data, for demos and sales calls. */
+    public function createDemo(Request $request): Response
+    {
+        @set_time_limit(120);
+        $res = \App\Services\DemoData::createWorkspace();
+        $n = $res['counts'];
+        Audit::log('organization.demo_created', 'organization', $res['organization_id'], 'Created demo workspace', [], $res['organization_id']);
+        return $this->redirect('/admin/organizations/' . $res['organization_id'], sprintf(
+            'Demo workspace created: %d leads, %d deals, %d contacts, %d tasks. Sign in as %s with password %s (also works for the demo team) or use "Sign in as".',
+            $n['leads'], $n['deals'], $n['contacts'], $n['tasks'], $res['admin_email'], $res['password']
+        ));
+    }
+
     public function show(Request $request, int $id): Response
     {
         $org = $this->find($id);

@@ -56,11 +56,15 @@ try {
             DB::upsert('super_admins', ['name' => $name, 'email' => $email, 'password' => password_hash($pw, PASSWORD_DEFAULT), 'status' => 'active', 'created_at' => DB::now(), 'updated_at' => DB::now()], ['name', 'password', 'status', 'updated_at']);
             echo "Super admin $email saved.\n";
             break;
+        case 'demo:create':
+            $res = App\Services\DemoData::createWorkspace($argv[2] ?? null);
+            echo "Demo organization #{$res['organization_id']} created.\n  Sign in: {$res['admin_email']} / {$res['password']}\n  ", json_encode($res['counts']), "\n";
+            break;
         case 'cron':
             require BASE_PATH . '/cron/cron.php';
             break;
         default:
-            echo "Commands: key:generate | migrate | seed | status | admin:create <email> <name> | cron\n";
+            echo "Commands: key:generate | migrate | seed | status | admin:create <email> <name> | demo:create [name] | cron\n";
     }
 } catch (Throwable $e) {
     fwrite(STDERR, 'Error: ' . $e->getMessage() . "\n");
