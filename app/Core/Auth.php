@@ -30,6 +30,11 @@ final class Auth
             if (!$id) {
                 return null;
             }
+            if (self::sessionExpired('auth_user_at')) {
+                self::logout();
+                self::flashExpired();
+                return null;
+            }
             $u = DB::first('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL', [$id]);
             if (!$u || $u['status'] !== 'active' || (int) Session::get('auth_user_ver') !== (int) $u['auth_version']) {
                 self::logout();
@@ -56,6 +61,7 @@ final class Auth
         Session::regenerate();
         Session::put('auth_user_id', (int) $user['id']);
         Session::put('auth_user_ver', (int) $user['auth_version']);
+        Session::put('auth_user_at', time());
         self::$user = null;
         self::$role = null;
         self::$permissions = null;
@@ -84,6 +90,7 @@ final class Auth
     {
         Session::forget('auth_user_id');
         Session::forget('auth_user_ver');
+        Session::forget('auth_user_at');
         self::$user = null;
         self::$role = null;
         self::$permissions = null;
@@ -186,6 +193,11 @@ final class Auth
             if (!$id) {
                 return null;
             }
+            if (self::sessionExpired('auth_admin_at')) {
+                self::logoutAdmin();
+                self::flashExpired();
+                return null;
+            }
             $a = DB::first('SELECT * FROM super_admins WHERE id = ?', [$id]);
             if (!$a || $a['status'] !== 'active' || (int) Session::get('auth_admin_ver') !== (int) $a['auth_version']) {
                 self::logoutAdmin();
@@ -201,6 +213,7 @@ final class Auth
         Session::regenerate();
         Session::put('auth_admin_id', (int) $admin['id']);
         Session::put('auth_admin_ver', (int) $admin['auth_version']);
+        Session::put('auth_admin_at', time());
         self::$admin = null;
         DB::update('super_admins', ['last_login_at' => DB::now()], ['id' => $admin['id']]);
     }
@@ -209,7 +222,30 @@ final class Auth
     {
         Session::forget('auth_admin_id');
         Session::forget('auth_admin_ver');
+        Session::forget('auth_admin_at');
         self::$admin = null;
+    }
+
+    /**
+     * Absolute session lifetime (SESSION_ABSOLUTE_HOURS, default 12): a sign-in expires that long after it
+     * happened, however active the session is. Sessions created before this rule get their clock started now.
+     */
+    private static function sessionExpired(string $key): bool
+    {
+        $hours = (int) Config::get('app.session.absolute_hours', 12);
+        $at = Session::get($key);
+        if (!$at) {
+            Session::put($key, time());
+            return false;
+        }
+        return $hours > 0 && time() - (int) $at > $hours * 3600;
+    }
+
+    public const SESSION_EXPIRED_MESSAGE = 'Your session has expired (maximum sign-in time reached). Please sign in again.';
+
+    private static function flashExpired(): void
+    {
+        Session::flash('_alert', ['type' => 'warning', 'message' => self::SESSION_EXPIRED_MESSAGE]);
     }
 
     public static function impersonating(): bool

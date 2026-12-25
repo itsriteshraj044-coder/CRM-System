@@ -23,6 +23,8 @@ return [
     'session' => [
         'name'     => Env::get('SESSION_NAME', 'nexacrm_session'),
         'lifetime' => (int) Env::get('SESSION_LIFETIME', 7200),
+        // Absolute maximum age of a staff / super admin sign-in, regardless of activity (0 = off).
+        'absolute_hours' => (int) Env::get('SESSION_ABSOLUTE_HOURS', 12),
         'secure'   => (bool) Env::get('SESSION_SECURE', true),
     ],
 
