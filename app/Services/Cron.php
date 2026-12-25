@@ -79,8 +79,8 @@ final class Cron
      */
     private static function migrate(): ?array
     {
-        if (!Migrator::pending()) {
-            return null;
+        if (!Migrator::pending() || !Migrator::deployComplete()) {
+            return null; // nothing to do, or a deploy is still uploading: try again on the next run
         }
         $start = microtime(true);
         try {

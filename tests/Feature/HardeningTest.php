@@ -59,4 +59,23 @@ return [
         $c->post('/users/' . $hr, ['name' => $me['name'], 'email' => $me['email'], 'role_id' => $me['role_id'], 'team_id' => $teamB, 'status' => 'active']);
         Assert::equals($teamA, (int) DB::value('SELECT team_id FROM users WHERE id = ?', [$hr]), 'cannot move yourself to another team');
     },
+    'cron does not migrate while a deploy is still uploading (manifest gate)' => function (TestClient $c, array $fx) {
+        $manifest = BASE_PATH . '/.deploy-manifest';
+        $mig = BASE_PATH . '/database/migrations/999_hardening_gate_test.sql';
+        if (is_file($manifest)) {
+            return; // never touch a real deploy manifest
+        }
+        try {
+            file_put_contents($mig, "SELECT 1;\n");
+            file_put_contents($manifest, str_repeat('a', 64) . "  app/helpers.php\n");
+            Assert::true(App\Core\Migrator::deployComplete() === false, 'new migration not in manifest yet');
+            file_put_contents($manifest, hash_file('sha256', $mig) . "  database/migrations/999_hardening_gate_test.sql\n", FILE_APPEND);
+            Assert::true(App\Core\Migrator::deployComplete() === true, 'migration listed with matching hash');
+            file_put_contents($mig, "SELECT 2;\n");
+            Assert::true(App\Core\Migrator::deployComplete() === false, 'hash mismatch = half uploaded');
+        } finally {
+            @unlink($mig);
+            @unlink($manifest);
+        }
+    },
 ];

@@ -29,6 +29,8 @@ lftp_run() {
         echo "set cmd:fail-exit yes"
         echo "set net:timeout 30; set net:max-retries 4; set net:reconnect-interval-base 5; set net:persist-retries 2"
         echo "set ftp:passive-mode true"
+        # Upload to a temp name and rename: PHP / migration files are never seen half-written by visitors or cron.
+        echo "set xfer:use-temp-file yes"
         if [ "$PROTO" = "ftps" ]; then
             echo "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ftp:ssl-protect-list true"
             echo "set ssl:verify-certificate no"   # Hostinger's FTP certificate does not match the IP/hostname
