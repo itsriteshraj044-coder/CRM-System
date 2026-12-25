@@ -111,7 +111,9 @@ final class Assert
         self::$count++;
         if ($r->status !== $expected) {
             $loc = $r->headers['Location'] ?? '';
-            $body = strip_tags(mb_substr($r->body, 0, 600));
+            // For server errors show the exception text from the (debug) error page, not just the page head.
+            $text = preg_replace('/\s+/', ' ', strip_tags(preg_replace('#<(script|style|head)\b.*?</\1>#si', '', $r->body)));
+            $body = $r->status >= 500 && preg_match('/([A-Za-z\\]+(Exception|Error)[^@]*@ [^ ]+)/', $text, $m) ? $m[1] : mb_substr($text, 0, 600);
             throw new RuntimeException(($msg ? "$msg: " : '') . "expected HTTP $expected, got {$r->status} $loc " . preg_replace('/\s+/', ' ', $body));
         }
     }
