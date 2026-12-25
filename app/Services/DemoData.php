@@ -85,7 +85,7 @@ final class DemoData
         $openStatuses = array_values(array_filter($statuses, fn ($s) => !$s['is_won'] && !$s['is_lost']));
         $wonStatus = current(array_filter($statuses, fn ($s) => $s['is_won'])) ?: null;
         $lostStatus = current(array_filter($statuses, fn ($s) => $s['is_lost'])) ?: null;
-        $metaSources = array_values(array_filter($sources, fn ($s) => in_array($s['slug'], ['facebook', 'instagram'], true)));
+        $metaSources = array_values(array_filter($sources, fn ($s) => in_array($s['slug'], ['facebook-ads', 'instagram-ads'], true)));
 
         // --- companies & contacts ---
         $companies = [];
@@ -138,7 +138,7 @@ final class DemoData
             if ($isMeta) {
                 $camp = $pick(self::CAMPAIGNS);
                 $lead += [
-                    'meta_lead_id' => 'demo' . $suffix . $i, 'meta_platform' => ($source['slug'] ?? '') === 'instagram' ? 'ig' : 'fb',
+                    'meta_lead_id' => 'demo' . $suffix . $i, 'meta_platform' => ($source['slug'] ?? '') === 'instagram-ads' ? 'ig' : 'fb',
                     'meta_campaign_name' => $camp, 'meta_campaign_id' => (string) crc32($camp), 'meta_ad_name' => $camp . ' – Ad ' . mt_rand(1, 3),
                     'meta_adset_name' => $pick(['Mumbai 25-45', 'Pune Investors', 'NRI Gulf']), 'meta_created_time' => $ts($created),
                     'utm_source' => 'facebook', 'utm_medium' => 'paid_social', 'utm_campaign' => $camp,
