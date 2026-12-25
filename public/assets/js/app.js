@@ -67,9 +67,11 @@
   // ---------- charts ----------
   function chartColors() {
     const s = getComputedStyle(document.documentElement);
-    return { text: s.getPropertyValue('--text-2').trim(), grid: s.getPropertyValue('--border').trim(), primary: s.getPropertyValue('--primary').trim() };
+    const v = n => s.getPropertyValue(n).trim();
+    // Ink + lime first (the signature pair), then muted supporting colours.
+    const palette = [v('--text') || '#151618', v('--lime-2') || '#d6e956', '#b6bbb1', '#2f80d1', '#e2483d', '#d98a0b', '#1f9d6b', '#8c6be0', '#e1306c', '#14a3a3', '#6b7068', '#1877f2'];
+    return { text: v('--text-2'), grid: v('--border-strong'), primary: v('--primary'), surface: v('--card') || v('--surface'), palette };
   }
-  const PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#0ea5e9', '#8b5cf6', '#ec4899', '#14b8a6', '#84cc16', '#f97316', '#64748b', '#1877f2'];
   const charts = [];
   function renderCharts(root = document) {
     if (!window.Chart) return;
@@ -79,10 +81,15 @@
       const c = chartColors();
       const type = cfg.type || 'line';
       const datasets = (cfg.datasets || []).map((d, i) => {
+        const PALETTE = c.palette;
         const color = d.color || (type === 'doughnut' || type === 'pie' || type === 'polarArea' ? null : PALETTE[i % PALETTE.length]);
-        const base = { borderWidth: type === 'line' ? 2.5 : 0, tension: .35, pointRadius: type === 'line' ? 0 : undefined, pointHoverRadius: 5, borderRadius: type === 'bar' ? 6 : 0, maxBarThickness: 38 };
+        const base = {
+          borderWidth: type === 'line' ? 2.5 : 0, tension: .4, pointRadius: type === 'line' ? 0 : undefined, pointHoverRadius: 6,
+          pointBackgroundColor: '#fff', pointBorderWidth: 3, borderRadius: type === 'bar' ? 999 : 0, borderSkipped: false,
+          maxBarThickness: 34, categoryPercentage: .62, barPercentage: .9,
+        };
         if (type === 'doughnut' || type === 'pie' || type === 'polarArea') {
-          return Object.assign(base, d, { backgroundColor: d.colors || PALETTE, borderWidth: 2, borderColor: getComputedStyle(document.documentElement).getPropertyValue('--surface').trim() });
+          return Object.assign(base, d, { backgroundColor: d.colors || PALETTE, borderWidth: 3, borderRadius: 8, borderColor: c.surface, spacing: 1 });
         }
         return Object.assign(base, d, {
           borderColor: color, backgroundColor: type === 'line' ? color + '22' : (d.colors || color), fill: type === 'line' && d.fill !== false,
@@ -94,15 +101,15 @@
         data: { labels: cfg.labels || [], datasets },
         options: {
           responsive: true, maintainAspectRatio: false, indexAxis: cfg.horizontal ? 'y' : 'x',
-          cutout: type === 'doughnut' ? '68%' : undefined,
+          cutout: type === 'doughnut' ? '58%' : undefined,
           interaction: { mode: 'index', intersect: false },
           plugins: {
-            legend: { display: isRound || datasets.length > 1, position: isRound ? 'right' : 'top', labels: { color: c.text, usePointStyle: true, boxWidth: 8, padding: 14, font: { size: 12 } } },
-            tooltip: { backgroundColor: '#0f172a', padding: 10, cornerRadius: 8, titleFont: { weight: '600' } },
+            legend: { display: isRound || datasets.length > 1, position: isRound ? 'right' : 'top', align: 'start', labels: { color: c.text, usePointStyle: true, pointStyle: 'circle', boxWidth: 7, boxHeight: 7, padding: 16, font: { size: 12.5, family: 'Manrope', weight: '500' } } },
+            tooltip: { backgroundColor: '#151618', padding: 12, cornerRadius: 14, titleFont: { weight: '700', family: 'Manrope' }, bodyFont: { family: 'Manrope' }, usePointStyle: true, boxPadding: 4 },
           },
           scales: isRound ? {} : {
-            x: { stacked: !!cfg.stacked, grid: { display: false }, ticks: { color: c.text, font: { size: 11.5 }, maxRotation: 0, autoSkip: true }, border: { display: false } },
-            y: { stacked: !!cfg.stacked, beginAtZero: true, grid: { color: c.grid }, ticks: { color: c.text, font: { size: 11.5 }, precision: 0 }, border: { display: false } },
+            x: { stacked: !!cfg.stacked, grid: { display: false }, ticks: { color: c.text, font: { size: 11.5, family: 'Manrope', weight: '500' }, maxRotation: 0, autoSkip: true }, border: { display: false } },
+            y: { stacked: !!cfg.stacked, beginAtZero: true, grid: { color: c.grid, drawTicks: false }, ticks: { color: c.text, font: { size: 11.5, family: 'Manrope' }, precision: 0, padding: 10 }, border: { display: false, dash: [4, 5] } },
           },
         },
       });

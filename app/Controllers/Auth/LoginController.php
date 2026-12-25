@@ -124,7 +124,7 @@ final class LoginController extends Controller
         ]);
         $link = url($path, ['token' => $token, 'email' => $email]);
         Mailer::send($email, 'Reset your password', '<p>Hi ' . e($name) . ',</p><p>We received a request to reset your password. This link expires in 60 minutes.</p>'
-            . '<p><a href="' . e($link) . '" style="display:inline-block;padding:10px 18px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none">Reset password</a></p>'
+            . '<p><a href="' . e($link) . '" style="display:inline-block;padding:10px 18px;background:#151618;color:#fff;border-radius:999px;text-decoration:none">Reset password</a></p>'
             . '<p style="color:#64748b">If you did not request this, you can ignore this email.</p>', ['organization_id' => $orgId]);
     }
 

@@ -22,11 +22,11 @@ echo View::partial('partials/head', ['title' => ($title ?? '') . ' · Super Admi
         <?php foreach ($items as [$label, $ic, $url]):
             $active = $path === $url || ($url !== '/admin' && str_starts_with($path, $url));
         ?>
-          <a href="<?= e(url($url)) ?>" class="nav-link <?= $active ? 'active' : '' ?>"><?= icon($ic) ?><span><?= e($label) ?></span></a>
+          <a href="<?= e(url($url)) ?>" class="nav-link <?= $active ? 'active' : '' ?>" title="<?= e($label) ?>"><?= icon($ic) ?><span><?= e($label) ?></span></a>
         <?php endforeach; ?>
       <?php endforeach; ?>
     </nav>
-    <div class="sidebar-foot xs">v<?= e(config('app.version')) ?> · PHP <?= PHP_VERSION ?></div>
+    <div class="sidebar-foot xs"><div class="flex"><span class="avatar"><?= e(initials($admin['name'] ?? 'SA')) ?></span><div class="meta" style="min-width:0"><div class="truncate" style="color:#fff;font-weight:650"><?= e($admin['name'] ?? 'Super Admin') ?></div><div class="truncate">v<?= e(config('app.version')) ?> · PHP <?= PHP_VERSION ?></div></div></div></div>
   </aside>
   <div class="main">
     <header class="topbar">
@@ -35,10 +35,10 @@ echo View::partial('partials/head', ['title' => ($title ?? '') . ' · Super Admi
         <?= icon('search', 'sm') ?><input type="search" name="q" placeholder="Search organizations…" aria-label="Search organizations">
       </form>
       <div class="topbar-actions">
-        <a href="<?= e(url('/admin/organizations/create')) ?>" class="btn btn-primary btn-sm hide-sm"><?= icon('plus', 'sm') ?> New organization</a>
+        <a href="<?= e(url('/admin/organizations/create')) ?>" class="btn btn-primary hide-sm" style="height:48px;padding:0 22px"><?= icon('plus', 'sm') ?> New organization</a>
         <button class="icon-btn" data-theme-toggle aria-label="Toggle dark mode"><?= icon('moon') ?></button>
         <div class="dropdown">
-          <button class="icon-btn" data-dropdown aria-label="Account" style="width:auto;padding:0 4px"><span class="avatar sm"><?= e(initials($admin['name'])) ?></span></button>
+          <button class="icon-btn" data-dropdown aria-label="Account"><span class="avatar"><?= e(initials($admin['name'])) ?></span></button>
           <div class="dropdown-menu">
             <div class="head"><strong style="color:var(--text)"><?= e($admin['name']) ?></strong><br><?= e($admin['email']) ?></div>
             <div class="sep"></div>

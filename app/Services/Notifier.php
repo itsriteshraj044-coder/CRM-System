@@ -23,7 +23,7 @@ final class Notifier
         $prefs = $user['preferences'] ? (json_decode($user['preferences'], true) ?: []) : [];
         $emailOn = $prefs['email_notifications'] ?? true;
         if ($email && $emailOn && Mailer::config(Tenant::id()) !== null) {
-            $link = $url ? '<p><a href="' . e(url($url)) . '" style="display:inline-block;padding:10px 18px;background:#4f46e5;color:#fff;border-radius:8px;text-decoration:none">Open in CRM</a></p>' : '';
+            $link = $url ? '<p><a href="' . e(url($url)) . '" style="display:inline-block;padding:10px 18px;background:#151618;color:#fff;border-radius:999px;text-decoration:none">Open in CRM</a></p>' : '';
             $res = Mailer::send($user['email'], $title, '<p>Hi ' . e($user['name']) . ',</p><p>' . nl2br(e($body)) . '</p>' . $link, ['user_id' => $userId]);
             if ($res['ok']) {
                 DB::update('notifications', ['emailed_at' => DB::now()], ['id' => $id]);

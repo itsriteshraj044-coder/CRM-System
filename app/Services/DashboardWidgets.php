@@ -84,25 +84,31 @@ final class DashboardWidgets
                 $len = strtotime($to) - strtotime($from);
                 $pFrom = gmdate('Y-m-d H:i:s', strtotime($from) - $len);
                 $prev = (int) DB::value("SELECT COUNT(*) FROM leads l WHERE l.organization_id = ? AND l.deleted_at IS NULL AND l.created_at BETWEEN ? AND ?$ls", [$org, $pFrom, $from, ...$lp]);
-                return ['value' => number_format($cur), 'delta' => self::delta($cur, $prev), 'icon' => 'users-round'];
+                $contacted = $cur ? (int) DB::value("SELECT COUNT(*) FROM leads l WHERE l.organization_id = ? AND l.deleted_at IS NULL AND l.created_at BETWEEN ? AND ? AND l.last_contacted_at IS NOT NULL$ls", [$org, $from, $to, ...$lp]) : 0;
+                $pct = $cur ? (int) round(100 * $contacted / $cur) : 0;
+                return ['value' => number_format($cur), 'delta' => self::delta($cur, $prev), 'icon' => 'users-round', 'pct' => $pct, 'pill' => $pct . '% contacted'];
             case 'kpi_new_today':
                 $start = self::todayStartUtc();
                 $n = (int) DB::value("SELECT COUNT(*) FROM leads l WHERE l.organization_id = ? AND l.deleted_at IS NULL AND l.created_at >= ?$ls", [$org, $start, ...$lp]);
                 $meta = (int) DB::value("SELECT COUNT(*) FROM leads l WHERE l.organization_id = ? AND l.deleted_at IS NULL AND l.created_at >= ? AND l.meta_lead_id IS NOT NULL$ls", [$org, $start, ...$lp]);
-                return ['value' => number_format($n), 'sub' => $meta . ' from Meta ads', 'icon' => 'sparkles'];
+                $pct = $n ? (int) round(100 * $meta / $n) : 0;
+                return ['value' => number_format($n), 'sub' => $meta . ' from Meta ads', 'icon' => 'sparkles', 'pct' => $pct, 'pill' => $pct . '% from ads'];
             case 'kpi_conversion':
                 $row = DB::first("SELECT COUNT(*) total, SUM(COALESCE(s.is_won,0)) won FROM leads l LEFT JOIN lead_statuses s ON s.id = l.status_id WHERE l.organization_id = ? AND l.deleted_at IS NULL AND l.created_at BETWEEN ? AND ?$ls", [$org, $from, $to, ...$lp]);
                 $rate = $row['total'] ? round(100 * (int) $row['won'] / (int) $row['total'], 1) : 0;
-                return ['value' => $rate . '%', 'sub' => (int) $row['won'] . ' of ' . (int) $row['total'] . ' converted', 'icon' => 'target'];
+                return ['value' => $rate . '%', 'sub' => (int) $row['won'] . ' of ' . (int) $row['total'] . ' converted', 'icon' => 'target', 'pct' => (int) round($rate), 'pill' => (int) $row['won'] . ' won'];
             case 'kpi_pipeline_value':
                 [$ds, $dp] = self::scope('d.owner_id');
-                $row = DB::first("SELECT COALESCE(SUM(d.value),0) v, COUNT(*) c FROM deals d WHERE d.organization_id = ? AND d.deleted_at IS NULL AND d.status = 'open'$ds", [$org, ...$dp]);
-                return ['value' => money($row['v']), 'sub' => (int) $row['c'] . ' open deals', 'icon' => 'wallet'];
+                $row = DB::first("SELECT COALESCE(SUM(d.value),0) v, COUNT(*) c, COALESCE(AVG(d.probability),0) p FROM deals d WHERE d.organization_id = ? AND d.deleted_at IS NULL AND d.status = 'open'$ds", [$org, ...$dp]);
+                $pct = (int) round((float) $row['p']);
+                return ['value' => money($row['v']), 'sub' => (int) $row['c'] . ' open deals', 'icon' => 'wallet', 'pct' => $pct, 'pill' => $pct . '% avg. win chance'];
             case 'kpi_tasks_due':
                 $end = gmdate('Y-m-d H:i:s', strtotime(self::todayStartUtc()) + 86400);
                 $n = (int) DB::value("SELECT COUNT(*) FROM tasks WHERE organization_id = ? AND assigned_to = ? AND status IN ('pending','in_progress') AND due_at < ?", [$org, Auth::id(), $end]);
                 $over = (int) DB::value("SELECT COUNT(*) FROM tasks WHERE organization_id = ? AND assigned_to = ? AND status IN ('pending','in_progress') AND due_at < UTC_TIMESTAMP()", [$org, Auth::id()]);
-                return ['value' => number_format($n), 'sub' => $over . ' overdue', 'icon' => 'check-square'];
+                $done = (int) DB::value("SELECT COUNT(*) FROM tasks WHERE organization_id = ? AND assigned_to = ? AND status = 'completed' AND completed_at >= ?", [$org, Auth::id(), self::todayStartUtc()]);
+                $pct = ($done + $n) ? (int) round(100 * $done / ($done + $n)) : 0;
+                return ['value' => number_format($n), 'sub' => $over . ' overdue', 'icon' => 'check-square', 'pct' => $pct, 'pill' => $done . ' done today'];
             case 'leads_trend':
                 $rows = DB::select("SELECT DATE(l.created_at) d, COUNT(*) c, SUM(l.meta_lead_id IS NOT NULL) m FROM leads l WHERE l.organization_id = ? AND l.deleted_at IS NULL AND l.created_at BETWEEN ? AND ?$ls GROUP BY DATE(l.created_at)", [$org, $from, $to, ...$lp]);
                 $map = [];

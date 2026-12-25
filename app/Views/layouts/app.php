@@ -32,15 +32,15 @@ echo View::partial('partials/head', [
         <?php foreach ($nav[$sk] as $key => $item):
             $active = $path === $item['url'] || ($item['url'] !== '/dashboard' && str_starts_with($path, $item['url'] . '/') && !($key === 'deals' && str_starts_with($path, '/deals/board')));
         ?>
-          <a href="<?= e(url($item['url'])) ?>" class="nav-link <?= $active ? 'active' : '' ?>"><?= icon($item['icon']) ?><span><?= e($item['label']) ?></span></a>
+          <a href="<?= e(url($item['url'])) ?>" class="nav-link <?= $active ? 'active' : '' ?>" title="<?= e($item['label']) ?>"><?= icon($item['icon']) ?><span><?= e($item['label']) ?></span></a>
         <?php endforeach; ?>
       <?php endforeach; ?>
     </nav>
     <div class="sidebar-foot">
-      <div class="flex">
-        <span class="avatar sm"><?= e(initials($me['name'])) ?></span>
-        <div style="min-width:0"><div class="truncate" style="color:#fff;font-weight:550"><?= e($me['name']) ?></div><div class="xs truncate"><?= e(Auth::role()['name'] ?? '') ?></div></div>
-      </div>
+      <a class="flex" href="<?= e(url('/profile')) ?>" style="text-decoration:none;color:inherit">
+        <span class="avatar"><?= e(initials($me['name'])) ?></span>
+        <div class="meta" style="min-width:0"><div class="truncate" style="color:#fff;font-weight:650"><?= e($me['name']) ?></div><div class="xs truncate"><?= e(Auth::role()['name'] ?? '') ?></div></div>
+      </a>
     </div>
   </aside>
 
@@ -50,7 +50,7 @@ echo View::partial('partials/head', [
         <form method="post" action="<?= e(url('/impersonation/stop')) ?>" class="inline-form"><?= csrf_field() ?><button class="btn btn-xs">Return to Super Admin</button></form></div>
     <?php endif; ?>
     <?php if ($org['status'] === 'trial' && $org['trial_ends_at']): $days = max(0, (int) ceil((strtotime($org['trial_ends_at'] . ' UTC') - time()) / 86400)); ?>
-      <div class="impersonation-bar" style="background:var(--primary-50);color:var(--primary)"><?= icon('sparkles', 'sm') ?> Trial: <?= $days ?> day<?= $days === 1 ? '' : 's' ?> left<?php if (Auth::isOrgAdmin()): ?> · <a href="<?= e(url('/billing')) ?>">View plans</a><?php endif; ?></div>
+      <div class="impersonation-bar"><?= icon('sparkles', 'sm') ?> Trial: <?= $days ?> day<?= $days === 1 ? '' : 's' ?> left<?php if (Auth::isOrgAdmin()): ?> · <a href="<?= e(url('/billing')) ?>">View plans</a><?php endif; ?></div>
     <?php endif; ?>
     <header class="topbar">
       <button class="icon-btn menu-toggle" aria-label="Open menu"><?= icon('menu') ?></button>
@@ -61,7 +61,7 @@ echo View::partial('partials/head', [
       </div>
       <div class="topbar-actions">
         <?php if (can('leads.create')): ?>
-          <a href="<?= e(url('/leads/create')) ?>" class="btn btn-primary btn-sm hide-sm"><?= icon('plus', 'sm') ?> New lead</a>
+          <a href="<?= e(url('/leads/create')) ?>" class="btn btn-primary hide-sm" style="height:48px;padding:0 22px"><?= icon('plus', 'sm') ?> New lead</a>
         <?php endif; ?>
         <button class="icon-btn" data-theme-toggle aria-label="Toggle dark mode" title="Toggle theme"><?= icon('moon') ?></button>
         <div class="dropdown" id="notif-dropdown">
@@ -76,7 +76,7 @@ echo View::partial('partials/head', [
           </div>
         </div>
         <div class="dropdown">
-          <button class="icon-btn" data-dropdown aria-label="Account menu" style="width:auto;padding:0 4px"><span class="avatar sm"><?= e(initials($me['name'])) ?></span></button>
+          <button class="icon-btn" data-dropdown aria-label="Account menu"><span class="avatar"><?= e(initials($me['name'])) ?></span></button>
           <div class="dropdown-menu">
             <div class="head"><strong style="color:var(--text)"><?= e($me['name']) ?></strong><br><?= e($me['email']) ?></div>
             <div class="sep"></div>
