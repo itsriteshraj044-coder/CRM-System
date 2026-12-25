@@ -40,4 +40,12 @@ return [
         Assert::contains('My targets this month', $r->body);
         $c->post('/dashboard/widgets', ['reset' => '1']);
     },
+    'super admin dashboard shows what is new and demo shortcuts' => function (TestClient $c, array $fx) {
+        $c->loginAdmin($fx['admin_id']);
+        $r = $c->get('/admin');
+        Assert::status(200, $r);
+        foreach (["What's new", 'Quotes &amp; Invoices', 'Customer Portal', 'Create demo workspace', 'Tours &amp; Travel demo'] as $needle) {
+            Assert::contains($needle, $r->body, $needle);
+        }
+    },
 ];

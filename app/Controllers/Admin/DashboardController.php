@@ -3,15 +3,50 @@ declare(strict_types=1);
 
 namespace App\Controllers\Admin;
 
+use App\Core\Config;
 use App\Core\DB;
+use App\Core\Migrator;
 use App\Core\Request;
 use App\Core\Response;
+use App\Services\Audit;
+use App\Services\DemoData;
 
 /** Platform-wide KPIs for the super admin. */
 final class DashboardController extends AdminController
 {
+    /** Feature modules added after the first release, shown in the "What's new" card. */
+    public const NEW_MODULES = [
+        'sales_docs' => ['file-text', '/quotes'], 'helpdesk' => ['life-buoy', '/tickets'], 'targets' => ['target', '/targets'],
+        'inbox' => ['inbox', '/inbox'], 'campaigns' => ['megaphone', '/campaigns'], 'documents' => ['file-signature', '/documents'],
+        'projects' => ['folder-kanban', '/projects'], 'online_payments' => ['credit-card', '/payment-gateways'], 'portal' => ['globe', '/portal-settings'],
+    ];
+
     public function index(Request $request): Response
     {
+        // A deploy uploads new database migrations; apply them the moment a super admin opens the dashboard so new
+        // features work right away even when the server cron job is not set up yet.
+        $migration = null;
+        try {
+            if (Migrator::pending() && Migrator::deployComplete()) {
+                $applied = Migrator::run();
+                if ($applied) {
+                    Audit::log('system.migrate', 'system', null, 'Applied migrations from dashboard: ' . implode(', ', $applied));
+                    $migration = ['success', 'Database updated: ' . count($applied) . ' new migration(s) applied (' . implode(', ', $applied) . '). New features are ready.'];
+                }
+            }
+        } catch (\Throwable $e) {
+            \App\Core\Logger::exception($e);
+            $migration = ['error', 'Database update failed: ' . $e->getMessage() . ' — see System Status.'];
+        }
+        $features = Config::get('modules.features');
+        $whatsNew = [];
+        foreach (self::NEW_MODULES as $key => [$icon, $path]) {
+            if (isset($features[$key])) {
+                $whatsNew[] = ['label' => $features[$key][0], 'desc' => $features[$key][1], 'icon' => $icon, 'path' => $path];
+            }
+        }
+        $demos = DB::select("SELECT id, name, slug, created_at FROM organizations WHERE deleted_at IS NULL AND slug LIKE 'demo-%' ORDER BY id DESC LIMIT 4");
+
         $byStatus = ['trial' => 0, 'active' => 0, 'suspended' => 0, 'cancelled' => 0];
         foreach (DB::select('SELECT status, COUNT(*) c FROM organizations WHERE deleted_at IS NULL GROUP BY status') as $r) {
             $byStatus[$r['status']] = (int) $r['c'];
@@ -73,6 +108,8 @@ final class DashboardController extends AdminController
         return $this->view('admin/dashboard/index', [
             'title' => 'Dashboard', 'kpi' => $kpi, 'byStatus' => $byStatus, 'days' => $days, 'months' => $months,
             'byPlan' => $byPlan, 'webhooks' => $webhooks, 'metaAccounts' => $metaAccounts, 'recent' => $recent, 'topOrgs' => $topOrgs,
+            'migration' => $migration, 'whatsNew' => $whatsNew, 'demos' => $demos, 'profiles' => DemoData::PROFILES,
+            'pendingMigrations' => count(Migrator::pending()),
         ]);
     }
 }
