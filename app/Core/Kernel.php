@@ -90,7 +90,7 @@ final class Kernel
         $errs = $e->errors;
         flash('error', reset($errs) ?: 'Please correct the highlighted fields.');
         $back = $request->header('Referer');
-        return $back && str_starts_with($back, Config::get('app.url')) ? new Response('', 302, ['Location' => $back]) : Response::redirect($request->path);
+        return $back && is_own_url($back) ? new Response('', 302, ['Location' => $back]) : Response::redirect($request->path);
     }
 
     private function errorResponse(Request $request, int $status, string $message): Response
@@ -104,7 +104,7 @@ final class Kernel
         if ($status === 419) {
             flash('error', 'Your session expired. Please try again.');
             $back = $request->header('Referer');
-            return $back && str_starts_with($back, Config::get('app.url')) ? new Response('', 302, ['Location' => $back]) : Response::redirect('/login');
+            return $back && is_own_url($back) ? new Response('', 302, ['Location' => $back]) : Response::redirect('/login');
         }
         try {
             $html = View::render('errors/error', ['status' => $status, 'message' => $message, 'title' => (string) $status]);

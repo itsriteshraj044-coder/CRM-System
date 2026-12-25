@@ -4,10 +4,10 @@ use App\Core\Env;
 return [
     'name'      => Env::get('APP_NAME', 'NexaCRM'),
     'env'       => Env::get('APP_ENV', 'production'),
-    'debug'     => (bool) Env::get('APP_DEBUG', false),
+    'debug'     => filter_var(Env::get('APP_DEBUG', false), FILTER_VALIDATE_BOOL),
     'url'       => rtrim((string) Env::get('APP_URL', 'http://localhost'), '/'),
     'key'       => (string) Env::get('APP_KEY', ''),
-    'installed' => (bool) Env::get('APP_INSTALLED', false),
+    'installed' => filter_var(Env::get('APP_INSTALLED', false), FILTER_VALIDATE_BOOL),
     'timezone'  => Env::get('APP_TIMEZONE', 'UTC'),
     'version'   => '1.0.0',
 

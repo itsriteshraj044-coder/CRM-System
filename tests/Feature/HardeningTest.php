@@ -184,4 +184,19 @@ return [
         $try('Secret123', 251);
         Assert::equals($fx['salesB'], (int) App\Core\Session::get('auth_user_id'), 'works again once the counter is cleared');
     },
+    'cron URL accepts the key in a header; referer redirects only to this site' => function (TestClient $c, array $fx) {
+        $prev = Config::get('app.cron_key');
+        Config::set('app.cron_key', 'hard-cron-key-123');
+        try {
+            Assert::status(403, $c->get('/cron/run'), 'no key');
+            Assert::status(403, $c->request('GET', '/cron/run', [], ['HTTP_X_CRON_KEY' => 'wrong']), 'wrong header key');
+            Assert::status(200, $c->request('GET', '/cron/run', [], ['HTTP_X_CRON_KEY' => 'hard-cron-key-123']), 'header key');
+        } finally {
+            Config::set('app.cron_key', $prev);
+        }
+        // CSRF failure (419) bounces back to the Referer only when it is really this site.
+        $r = $c->request('POST', '/login', ['_token' => 'bad', 'email' => 'x@y.z', 'password' => 'x'], ['HTTP_REFERER' => 'http://crm.test.evil.example/phish']);
+        Assert::true(!str_contains((string) ($r->headers['Location'] ?? ''), 'evil.example'), 'look-alike host rejected');
+        Assert::true(filter_var('off', FILTER_VALIDATE_BOOL) === false, 'APP_DEBUG=off parses as false');
+    },
 ];

@@ -134,8 +134,10 @@ jobs:
             exit 0
           fi
           url="${APP_URL%/}/cron/run"
-          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 300 -G "$url" --data-urlencode "key=$CRON_KEY" || echo 000)
-          head -c 2000 out.json 2>/dev/null; echo
+          # Key in a header (not the URL), so it never lands in the web server's access log.
+          code=$(curl -sS -o out.json -w '%{http_code}' --max-time 300 -H "X-Cron-Key: $CRON_KEY" "$url" || echo 000)
+          # Only a short status in the (public) Actions log, not the full task output.
+          grep -o '"migrate":{[^}]*}' out.json | head -c 500 || true; echo
           case "$code" in
             200) if grep -q '"migrate":{"error"' out.json; then echo "::error::A database migration failed - see Super Admin -> System Status"; exit 1; fi
                  echo "Cron ran - migrations applied" ;;
