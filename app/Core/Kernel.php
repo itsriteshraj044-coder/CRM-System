@@ -23,6 +23,10 @@ final class Kernel
     {
         $GLOBALS['request'] = $request;
         try {
+            if (!Config::get('app.installed') && Env::get('APP_URL') === null) {
+                // No .env yet: build links, form actions and redirects from the current request, not "http://localhost".
+                Config::set('app.url', \App\Controllers\InstallController::detectBaseUrl($request));
+            }
             Session::start($request);
             Session::ageFlash();
             if (!Config::get('app.installed') && !str_starts_with($request->path, '/install')) {

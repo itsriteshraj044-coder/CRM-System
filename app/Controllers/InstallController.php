@@ -48,14 +48,23 @@ final class InstallController extends Controller
     public function show(Request $request): Response
     {
         $this->guard();
-        $scheme = $request->isSecure() ? 'https' : 'http';
-        $host = $request->server['HTTP_HOST'] ?? 'localhost';
-        $base = rtrim(preg_replace('#/(public/)?index\.php$#', '', $request->server['SCRIPT_NAME'] ?? ''), '/');
-        $base = preg_replace('#/public$#', '', $base);
         return $this->view('install/index', [
-            'title' => 'Install', 'requirements' => self::requirements(), 'suggestedUrl' => "$scheme://$host$base",
+            'title' => 'Install', 'requirements' => self::requirements(), 'suggestedUrl' => self::detectBaseUrl($request),
             'sideTitle' => 'Install your CRM platform', 'sideText' => 'Connect your hosting MySQL database and create the first super admin account. Takes about a minute.',
         ]);
+    }
+
+    /** Base URL of this request (scheme + host + sub-folder), used before APP_URL exists in .env. */
+    public static function detectBaseUrl(Request $request): string
+    {
+        $scheme = $request->isSecure() ? 'https' : 'http';
+        $host = (string) ($request->server['HTTP_HOST'] ?? 'localhost');
+        if (!preg_match('/^[A-Za-z0-9.-]+(:\d{1,5})?$/', $host)) {
+            $host = 'localhost';
+        }
+        $base = rtrim((string) preg_replace('#/(public/)?index\.php$#', '', (string) ($request->server['SCRIPT_NAME'] ?? '')), '/');
+        $base = (string) preg_replace('#/public$#', '', $base);
+        return "$scheme://$host$base";
     }
 
     public function install(Request $request): Response
