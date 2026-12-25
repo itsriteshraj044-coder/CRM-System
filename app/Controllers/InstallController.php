@@ -25,8 +25,20 @@ final class InstallController extends Controller
 
     private function guard(): void
     {
-        if (Config::get('app.installed')) {
+        // APP_INSTALLED alone is not enough: a hand-made .env with APP_INSTALLED=false (or a missing flag) must
+        // never let a visitor re-run the installer and overwrite the live .env / APP_KEY.
+        if (Config::get('app.installed') || (string) Env::get('APP_KEY', '') !== '') {
             throw new HttpException(404, 'Already installed.');
+        }
+    }
+
+    /** True when the target database already holds a platform installation (super admins exist). */
+    private static function databaseInUse(\PDO $pdo): bool
+    {
+        try {
+            return (int) $pdo->query('SELECT COUNT(*) FROM super_admins')->fetchColumn() > 0;
+        } catch (\PDOException) {
+            return false; // table missing: fresh database
         }
     }
 
@@ -87,6 +99,9 @@ final class InstallController extends Controller
             $pdo = DB::connect($db);
         } catch (\Throwable $e) {
             return $this->back($request, 'Could not connect to the database: ' . $e->getMessage(), 'error', '/install');
+        }
+        if (self::databaseInUse($pdo)) {
+            return $this->back($request, 'This database already contains an installation. Restore its .env file instead of re-installing, or use an empty database.', 'error', '/install');
         }
 
         $key = Crypto::generateKey();
