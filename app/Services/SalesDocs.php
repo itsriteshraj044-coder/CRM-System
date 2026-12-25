@@ -282,7 +282,7 @@ final class SalesDocs
     {
         $org = Tenant::id();
         $out = ['name' => '', 'attn' => '', 'lines' => [], 'email' => ''];
-        $customer = $doc['customer_id'] ? DB::first('SELECT name, email, phone, address FROM customers WHERE id = ? AND organization_id = ?', [$doc['customer_id'], $org]) : null;
+        $customer = $doc['customer_id'] ? DB::first('SELECT name, email, phone, NULL AS address FROM customers WHERE id = ? AND organization_id = ?', [$doc['customer_id'], $org]) : null;
         $company = $doc['company_id'] ? DB::first('SELECT name, email, phone, address FROM companies WHERE id = ? AND organization_id = ?', [$doc['company_id'], $org]) : null;
         $contact = $doc['contact_id'] ? DB::first("SELECT CONCAT_WS(' ', first_name, last_name) AS name, email, phone, address FROM contacts WHERE id = ? AND organization_id = ?", [$doc['contact_id'], $org]) : null;
         $main = $customer ?? $company ?? $contact;
