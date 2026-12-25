@@ -55,6 +55,7 @@
 /* ---------- public signing page ---------- */
 .doc-public { max-width: 900px; margin: 0 auto; padding: 28px 16px 48px; }
 .doc-public-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.doc-public-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .doc-sign-card { margin-top: 18px; }
 .doc-sign-card h2 { font-size: 20px; margin-bottom: 4px; }
 .sig-modes { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-2); margin: 6px 0 10px; }

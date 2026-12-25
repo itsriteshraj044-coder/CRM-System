@@ -13,6 +13,7 @@ $router->group(['middleware' => ['module:sales_docs']], function ($router) {
         $router->post("/$seg", [$class, 'store']);
         $router->get("/$seg/{id}", [$class, 'show']);
         $router->get("/$seg/{id}/edit", [$class, 'edit']);
+        $router->get("/$seg/{id}/pdf", [$class, 'pdf']);
         $router->post("/$seg/{id}", [$class, 'update']);
         $router->post("/$seg/{id}/delete", [$class, 'destroy']);
         $router->post("/$seg/{id}/status", [$class, 'status']);

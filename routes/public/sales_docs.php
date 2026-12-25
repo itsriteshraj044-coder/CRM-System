@@ -8,6 +8,7 @@
 
 $router->group(['middleware' => ['throttle:60,60']], function ($router) {
     $router->get('/q/{token:[A-Za-z0-9_-]+}', [App\Controllers\PublicSalesDocController::class, 'show']);
+    $router->get('/q/{token:[A-Za-z0-9_-]+}/pdf', [App\Controllers\PublicSalesDocController::class, 'pdf']);
 });
 $router->group(['middleware' => ['throttle:10,60']], function ($router) {
     $router->post('/q/{token:[A-Za-z0-9_-]+}/respond', [App\Controllers\PublicSalesDocController::class, 'respond']);

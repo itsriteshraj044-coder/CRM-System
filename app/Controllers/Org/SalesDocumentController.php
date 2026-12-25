@@ -381,6 +381,16 @@ abstract class SalesDocumentController extends Controller
         ]);
     }
 
+    /** Download the quotation / invoice as a PDF (same permission and visibility as the show page). */
+    public function pdf(Request $request, int $id): Response
+    {
+        Auth::authorize($this->perm('view'));
+        $this->findVisible($id);
+        $doc = $this->baseQuery()->where('sd.id', $id)->first();
+        $pdf = \App\Services\Pdf\SalesDocPdf::render($doc, SalesDocs::items($id), SalesDocs::billTo($doc), Tenant::org());
+        return Response::download($pdf, $doc['number'] . '.pdf', 'application/pdf');
+    }
+
     public function edit(Request $request, int $id): Response
     {
         Auth::authorize($this->perm('edit'));

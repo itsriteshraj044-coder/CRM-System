@@ -301,6 +301,16 @@ final class DocumentController extends Controller
         ]);
     }
 
+    /** Download the document (with its signature certificate once signed) as a PDF. */
+    public function pdf(Request $request, int $id): Response
+    {
+        Auth::authorize('documents.view');
+        $doc = $this->findVisible($id);
+        $body = $doc['status'] === 'draft' ? Documents::merge((string) $doc['body'], Documents::values($doc)) : (string) $doc['body'];
+        $pdf = \App\Services\Pdf\DocumentPdf::render($doc, $body, Tenant::org(), Documents::signatureFile($doc));
+        return Response::download($pdf, $doc['number'] . '.pdf', 'application/pdf');
+    }
+
     public function edit(Request $request, int $id): Response
     {
         Auth::authorize('documents.edit');

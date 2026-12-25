@@ -32,7 +32,8 @@ $defaultMessage = "Hello" . ($billTo['attn'] !== '' ? ' ' . $billTo['attn'] : ($
     <p><?= $client !== '' ? e($client) . ' · ' : '' ?><?= e(money($doc['total'], $doc['currency'])) ?><?= $isInvoice && $doc['status'] !== 'void' && (float) $doc['amount_paid'] > 0 ? ' · balance ' . e(money($balance, $doc['currency'])) : '' ?></p>
   </div>
   <div class="page-actions">
-    <button type="button" class="btn" onclick="window.print()"><?= icon('printer', 'sm') ?> Print / PDF</button>
+    <button type="button" class="btn" onclick="window.print()"><?= icon('printer', 'sm') ?> Print</button>
+    <a class="btn" href="<?= e(url($base . '/pdf')) ?>" download><?= icon('download', 'sm') ?> Download PDF</a>
     <?php if (can($seg . '.send') && $doc['status'] !== 'void'): ?><button type="button" class="btn" data-modal-open="send-modal"><?= icon('mail', 'sm') ?> Send</button><?php endif; ?>
     <?php if ($canEdit && $editable): ?><a class="btn" href="<?= e(url($base . '/edit')) ?>"><?= icon('pencil', 'sm') ?> Edit</a><?php endif; ?>
     <?php if ($canPay): ?><button type="button" class="btn btn-lime" data-modal-open="payment-modal"><?= icon('wallet', 'sm') ?> Record payment</button><?php endif; ?>

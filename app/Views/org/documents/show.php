@@ -28,7 +28,8 @@ $events = [
     <p><span class="mono"><?= e($doc['number']) ?></span><?= $client !== '' ? ' · ' . e($client) : '' ?><?= $doc['signer_email'] ? ' · ' . e($doc['signer_email']) : '' ?></p>
   </div>
   <div class="page-actions">
-    <button type="button" class="btn" onclick="window.print()"><?= icon('printer', 'sm') ?> Print / PDF</button>
+    <button type="button" class="btn" onclick="window.print()"><?= icon('printer', 'sm') ?> Print</button>
+    <a class="btn" href="<?= e(url($base . '/pdf')) ?>" download><?= icon('download', 'sm') ?> Download PDF</a>
     <?php if ($canSend): ?><button type="button" class="btn btn-primary" data-modal-open="send-modal"><?= icon('send', 'sm') ?> <?= $isDraft ? 'Send for signature' : 'Resend' ?></button><?php endif; ?>
     <?php if ($isDraft && can('documents.edit')): ?><a class="btn" href="<?= e(url($base . '/edit')) ?>"><?= icon('pencil', 'sm') ?> Edit</a><?php endif; ?>
     <?php if (can('documents.create')): ?>

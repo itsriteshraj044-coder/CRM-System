@@ -19,7 +19,10 @@ echo View::partial('partials/head', [
 <main class="doc-public">
   <div class="doc-public-bar">
     <div class="small muted"><?= e($doc['title']) ?> from <strong><?= e($org['name']) ?></strong></div>
-    <button type="button" class="btn btn-sm" onclick="window.print()"><?= icon('printer', 'sm') ?> Print / Save as PDF</button>
+    <div class="doc-public-actions">
+      <button type="button" class="btn btn-sm" onclick="window.print()"><?= icon('printer', 'sm') ?> Print</button>
+      <a class="btn btn-sm" href="<?= e(url('/sign/' . $token . '/pdf')) ?>" download><?= icon('download', 'sm') ?> Download PDF</a>
+    </div>
   </div>
   <?= View::partial('partials/alerts') ?>
 

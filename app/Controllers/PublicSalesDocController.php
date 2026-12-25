@@ -65,6 +65,16 @@ final class PublicSalesDocController extends Controller
         });
     }
 
+    /** PDF of the shared document (same rules as the page: unknown / void / module off => 404). Not counted as a view. */
+    public function pdf(Request $request, int|string $token): Response
+    {
+        $doc = $this->resolve((string) $token);
+        return Tenant::run((int) $doc['organization_id'], function () use ($doc) {
+            $pdf = \App\Services\Pdf\SalesDocPdf::render($doc, SalesDocs::items((int) $doc['id']), SalesDocs::billTo($doc), Tenant::org());
+            return Response::download($pdf, $doc['number'] . '.pdf', 'application/pdf')->withHeader('X-Robots-Tag', 'noindex, nofollow');
+        });
+    }
+
     /** Client accepts or declines a quotation. */
     public function respond(Request $request, int|string $token): Response
     {

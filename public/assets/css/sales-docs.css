@@ -70,6 +70,7 @@
 /* ---------- public share page ---------- */
 .sd-public { max-width: 940px; margin: 0 auto; padding: 28px 16px 48px; }
 .sd-public-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.sd-public-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .sd-respond { margin-bottom: 18px; }
 .sd-respond h2 { font-size: 20px; margin-bottom: 6px; }
 .sd-respond-forms { display: grid; gap: 14px; margin-top: 12px; }

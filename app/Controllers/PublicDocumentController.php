@@ -185,6 +185,17 @@ final class PublicDocumentController extends Controller
     }
 
     /** The drawn signature of a signed document, for whoever holds the signing link. */
+    /** PDF of the document as the client sees it (draft / void / unknown => 404). Not counted as a view. */
+    public function pdf(Request $request, int|string $token): Response
+    {
+        $doc = $this->resolve((string) $token);
+        return Tenant::run((int) $doc['organization_id'], function () use ($doc) {
+            $sig = $doc['status'] === 'signed' ? Documents::signatureFile($doc) : null;
+            $pdf = \App\Services\Pdf\DocumentPdf::render($doc, (string) $doc['body'], Tenant::org(), $sig);
+            return $this->noStore(Response::download($pdf, $doc['number'] . '.pdf', 'application/pdf'));
+        });
+    }
+
     public function signature(Request $request, int|string $token): Response
     {
         $doc = $this->resolve((string) $token);

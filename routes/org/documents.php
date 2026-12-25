@@ -28,4 +28,5 @@ $router->group(['middleware' => ['module:documents']], function ($router) {
     $router->post('/documents/{id}/void', [$doc, 'void']);
     $router->post('/documents/{id}/duplicate', [$doc, 'duplicate']);
     $router->get('/documents/{id}/signature', [$doc, 'signature']);
+    $router->get('/documents/{id}/pdf', [$doc, 'pdf']);
 });
