@@ -228,7 +228,60 @@ final class DemoData
     /** Fills feature modules that may not be installed yet (tables are checked first). */
     private static function seedOptionalModules(int $orgId, int $adminId, array $sales, array $customers, array $contacts, array $products, int $now): array
     {
-        return [];
+        $out = [];
+        $ts = fn (int $t) => gmdate('Y-m-d H:i:s', $t);
+        $pick = fn (array $a) => $a[mt_rand(0, count($a) - 1)];
+
+        if (self::tableExists('tickets') && $customers) {
+            $agent = (int) DB::value("SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE u.organization_id = ? AND r.slug = 'support-executive' LIMIT 1", [$orgId]) ?: $adminId;
+            $subjects = [
+                ['Possession date update needed', 'high', 'Possession'], ['Payment receipt not received', 'medium', 'Billing'],
+                ['Request to change unit floor', 'low', 'Booking'], ['Water leakage in master bathroom', 'urgent', 'Maintenance'],
+                ['Home loan NOC from builder', 'high', 'Documents'], ['Parking slot allotment', 'medium', 'Booking'],
+                ['Club house membership query', 'low', 'General'], ['Wrong name on agreement draft', 'high', 'Documents'],
+            ];
+            $n = 0;
+            for ($i = 0; $i < 18; $i++) {
+                [$subject, $priority, $category] = $pick($subjects);
+                $cu = $pick($customers);
+                $created = $now - mt_rand(1, 40) * 86400 - mt_rand(0, 80000);
+                $status = $pick(['open', 'open', 'pending', 'on_hold', 'resolved', 'resolved', 'closed']);
+                $responded = $status !== 'open' || mt_rand(0, 1) ? $created + mt_rand(900, 6 * 3600) : null;
+                $resolved = in_array($status, ['resolved', 'closed'], true) ? $created + mt_rand(1, 5) * 86400 : null;
+                $tid = DB::insert('tickets', [
+                    'organization_id' => $orgId, 'number' => Helpdesk::nextNumber(), 'subject' => $subject,
+                    'description' => "Hi team,\n\n$subject. Please help at the earliest.\n\nThanks,\n" . $cu['lead']['name'],
+                    'customer_id' => $cu['id'], 'requester_name' => $cu['lead']['name'], 'requester_email' => $cu['lead']['email'],
+                    'priority' => $priority, 'status' => $status, 'category' => $category, 'channel' => $pick(['email', 'phone', 'whatsapp', 'web']),
+                    'assigned_to' => mt_rand(1, 100) <= 85 ? $agent : null, 'due_at' => Helpdesk::dueAt($priority, $ts($created)),
+                    'first_response_at' => $responded ? $ts(min($responded, $now)) : null, 'resolved_at' => $resolved ? $ts(min($resolved, $now)) : null,
+                    'closed_at' => $status === 'closed' && $resolved ? $ts(min($resolved + 86400, $now)) : null,
+                    'created_by' => $agent, 'created_at' => $ts($created), 'updated_at' => $ts($resolved ? min($resolved, $now) : $created),
+                ]);
+                if ($responded) {
+                    DB::insert('ticket_replies', ['organization_id' => $orgId, 'ticket_id' => $tid, 'user_id' => $agent, 'body' => "Hello,\n\nThanks for reaching out. We are looking into this and will update you shortly.", 'is_internal' => 0, 'created_at' => $ts(min($responded, $now))]);
+                    DB::insert('ticket_replies', ['organization_id' => $orgId, 'ticket_id' => $tid, 'user_id' => $agent, 'body' => 'Checked with the site team, ETA 2 working days.', 'is_internal' => 1, 'created_at' => $ts(min($responded + 1800, $now))]);
+                }
+                $n++;
+            }
+            $out['tickets'] = $n;
+        }
+
+        if (self::tableExists('sales_targets')) {
+            $n = 0;
+            $reps = array_slice($sales, 1);
+            foreach ([0, -1] as $offset) {
+                $month = gmdate('Y-m-01', strtotime("first day of $offset month", $now));
+                foreach ($reps as $uid) {
+                    foreach (['revenue' => mt_rand(150, 400) * 100000, 'deals_won' => mt_rand(3, 8), 'leads_converted' => mt_rand(4, 10), 'activities' => mt_rand(40, 90)] as $metric => $value) {
+                        DB::insert('sales_targets', ['organization_id' => $orgId, 'user_id' => $uid, 'period_month' => $month, 'metric' => $metric, 'target_value' => $value, 'created_by' => $adminId, 'created_at' => $ts($now), 'updated_at' => $ts($now)]);
+                        $n++;
+                    }
+                }
+            }
+            $out['targets'] = $n;
+        }
+        return $out;
     }
 
     public static function tableExists(string $table): bool
