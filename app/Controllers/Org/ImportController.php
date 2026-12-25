@@ -43,6 +43,7 @@ final class ImportController extends Controller
     public function form(Request $request): Response
     {
         Auth::authorize('leads.import');
+        $this->requireModule();
         return $this->view('org/import/form', [
             'title' => 'Import leads', 'xlsx' => self::xlsxSupported(),
             'statuses' => \App\Models\LeadStatus::options('name', 'sort_order'), 'sources' => \App\Models\LeadSource::options('name', 'sort_order'),
@@ -52,6 +53,7 @@ final class ImportController extends Controller
     public function template(Request $request): Response
     {
         Auth::authorize('leads.import');
+        $this->requireModule();
         $headers = ['first_name', 'last_name', 'email', 'phone', 'company_name', 'city', 'country', 'source', 'status', 'priority', 'value', 'owner_email', 'description'];
         foreach (CustomFields::for('lead') as $f) {
             $headers[] = $f['field_key'];
@@ -192,6 +194,7 @@ final class ImportController extends Controller
     public function preview(Request $request): Response
     {
         Auth::authorize('leads.import');
+        $this->requireModule();
         $file = $request->file('file');
         if (!$file) {
             return $this->redirect('/leads/import', 'Choose a file to import.', 'error');
@@ -220,6 +223,7 @@ final class ImportController extends Controller
     public function import(Request $request): Response
     {
         Auth::authorize('leads.import');
+        $this->requireModule();
         $token = preg_replace('/[^a-f0-9]/', '', $request->str('token'));
         $path = BASE_PATH . "/storage/cache/import-$token.json";
         $payload = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
@@ -350,6 +354,7 @@ final class ImportController extends Controller
     public function importContacts(Request $request): Response
     {
         Auth::authorize('contacts.import');
+        $this->requireModule();
         $file = $request->file('file');
         if (!$file) {
             return $this->redirect('/contacts', 'Choose a CSV file.', 'error');
@@ -394,7 +399,13 @@ final class ImportController extends Controller
             $companyId = null;
             if ($g('company') !== '') {
                 $companyId = DB::value('SELECT id FROM companies WHERE organization_id = ? AND name = ? AND deleted_at IS NULL', [Tenant::id(), $g('company')]);
-                $companyId = $companyId ? (int) $companyId : \App\Models\Company::create(['name' => $g('company'), 'owner_id' => Auth::id(), 'created_by' => Auth::id()]);
+                if ($companyId) {
+                    $companyId = (int) $companyId;
+                } elseif (Auth::can('companies.create')) {
+                    $companyId = \App\Models\Company::create(['name' => $g('company'), 'owner_id' => Auth::id(), 'created_by' => Auth::id()]);
+                } else {
+                    $companyId = null; // no right to create companies: import the contact without one
+                }
             }
             $id = \App\Models\Contact::create([
                 'first_name' => $first ?: $email, 'last_name' => $last ?: null, 'email' => $email ?: null, 'phone' => LeadService::normalizePhone($g('phone')),
@@ -407,5 +418,13 @@ final class ImportController extends Controller
         }
         Audit::log('contact.imported', 'contact', null, "$created contacts imported, $skipped skipped");
         return $this->redirect('/contacts', "Imported $created contact(s); $skipped skipped (duplicates or missing name/email).");
+    }
+
+    /** Import is a plan feature (module "import_export"), like export. */
+    private function requireModule(): void
+    {
+        if (!\App\Core\Modules::enabled('import_export')) {
+            throw new \App\Core\HttpException(403, 'Import / export is not included in your plan. Contact your administrator to upgrade.');
+        }
     }
 }

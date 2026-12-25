@@ -120,4 +120,27 @@ return [
         Assert::true(DB::value('SELECT status FROM automation_queue WHERE id = ?', [$job]) !== 'pending', 'runs again once reactivated');
         DB::query('DELETE FROM automation_workflows WHERE id = ?', [$wf]);
     },
+    'import needs the import_export plan module; GDPR and org exports need export rights' => function (TestClient $c, array $fx) {
+        $org = $fx['orgA'];
+        $c->loginAs($fx['adminA']);
+        DB::query('REPLACE INTO organization_modules (organization_id, module, is_enabled) VALUES (?, ?, 0)', [$org, 'import_export']);
+        try {
+            Assert::status(403, $c->get('/leads/import'), 'lead import blocked without module');
+            Assert::status(403, $c->post('/contacts/import', []), 'contact import blocked without module');
+        } finally {
+            DB::query('DELETE FROM organization_modules WHERE organization_id = ? AND module = ?', [$org, 'import_export']);
+        }
+        Assert::status(200, $c->get('/leads/import'), 'available again with the module');
+
+        $role = DB::insert('roles', ['organization_id' => $org, 'name' => 'Viewer Ops', 'slug' => 'viewer-ops-hard', 'data_scope' => 'all', 'is_admin' => 0, 'is_system' => 0, 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        foreach (['contacts.view', 'settings.manage'] as $k) {
+            DB::insert('role_permissions', ['role_id' => $role, 'permission_id' => (int) DB::value('SELECT id FROM permissions WHERE `key` = ?', [$k])]);
+        }
+        $u = DB::insert('users', ['organization_id' => $org, 'role_id' => $role, 'name' => 'Vic Viewer', 'email' => 'vic-hard@a.test', 'password' => password_hash('Secret123', PASSWORD_DEFAULT), 'status' => 'active', 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        $contact = DB::insert('contacts', ['organization_id' => $org, 'first_name' => 'Gdpr2', 'owner_id' => $fx['adminA'], 'created_at' => DB::now(), 'updated_at' => DB::now()]);
+        $c->loginAs($u);
+        Assert::status(200, $c->get('/contacts/' . $contact), 'can view the contact');
+        Assert::status(403, $c->get("/records/contact/$contact/privacy-export"), 'view-only user cannot download the dossier');
+        Assert::status(403, $c->get('/settings/data-export'), 'full org export is admin-only');
+    },
 ];

@@ -43,7 +43,9 @@ final class PrivacyController extends Controller
 
     public function export(Request $request, string $type, int $id): Response
     {
-        $data = $this->subjectData($type, $id);
+        $data = $this->subjectData($type, $id); // 404 first when the record is not visible (no existence leak)
+        // A full personal-data dossier is an export, not a view.
+        Auth::authorize(RecordController::TYPES[$type][2] . '.export');
         $email = $data['record']['email'] ?? null;
         DB::insert('privacy_requests', [
             'organization_id' => Tenant::id(), 'subject_type' => $type, 'subject_id' => $id, 'subject_email' => $email,
@@ -85,6 +87,10 @@ final class PrivacyController extends Controller
     public function orgExport(Request $request): Response
     {
         Auth::authorize('settings.manage');
+        if (!Auth::isOrgAdmin()) {
+            // Dumps every record of the organization regardless of data scope: organization admins only.
+            throw new \App\Core\HttpException(403, 'Only organization admins can export all organization data.');
+        }
         Audit::log('privacy.org_export', 'organization', Tenant::id(), 'Full organization data export');
         $org = Tenant::id();
         $tables = ['leads', 'contacts', 'companies', 'customers', 'deals', 'tasks', 'notes', 'products'];
