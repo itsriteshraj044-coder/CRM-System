@@ -208,8 +208,12 @@ final class LeadController extends Controller
         $autoAssign = empty($data['owner_id']) && $request->bool('auto_assign');
         $id = LeadService::create($data, ['channel' => 'manual', 'auto_assign' => $autoAssign]);
         Audit::log('lead.created', 'lead', $id, 'Created lead ' . ($data['full_name'] ?? ''));
-        $dupes = LeadService::findDuplicates($data['email'] ?? null, $data['phone'] ?? null, $id);
-        $msg = 'Lead created.' . ($dupes ? ' Possible duplicate of ' . count($dupes) . ' existing lead(s) — review on the lead page.' : '');
+        [$visible, $hidden] = $this->splitDuplicates(LeadService::findDuplicates($data['email'] ?? null, $data['phone'] ?? null, $id));
+        $dupes = $visible || $hidden;
+        // Only leads the user may see are counted; matches outside their scope are mentioned without id or count.
+        $msg = 'Lead created.' . ($visible
+            ? ' Possible duplicate of ' . count($visible) . ' existing lead(s) — review on the lead page.'
+            : ($hidden ? ' A matching lead already exists (email or phone).' : ''));
         if ($request->str('after') === 'new') {
             return $this->redirect('/leads/create', $msg);
         }
@@ -411,12 +415,21 @@ final class LeadController extends Controller
     public function checkDuplicates(Request $request): Response
     {
         Auth::authorize('leads.view');
-        $dupes = LeadService::findDuplicates($request->str('email') ?: null, $request->str('phone') ?: null, $request->int('except') ?: null);
-        $visible = array_values(array_filter($dupes, function ($d) {
-            $owner = DB::value('SELECT owner_id FROM leads WHERE id = ?', [$d['id']]);
-            return Auth::canSeeOwner($owner ? (int) $owner : null, Auth::can('leads.assign'));
-        }));
-        return $this->json(['count' => count($dupes), 'items' => array_map(fn ($d) => ['id' => (int) $d['id'], 'name' => $d['full_name'], 'url' => url('/leads/' . $d['id'])], $visible)]);
+        [$visible, $hidden] = $this->splitDuplicates(LeadService::findDuplicates($request->str('email') ?: null, $request->str('phone') ?: null, $request->int('except') ?: null));
+        return $this->json([
+            'count' => count($visible), // never counts leads outside the user's data scope
+            'exists' => $visible || $hidden,
+            'message' => $visible ? null : ($hidden ? 'A matching lead already exists.' : null),
+            'items' => array_map(fn ($d) => ['id' => (int) $d['id'], 'name' => $d['full_name'], 'url' => url('/leads/' . $d['id'])], $visible),
+        ]);
+    }
+
+    /** @return array{0: array, 1: bool} duplicates the user may see, and whether any others exist */
+    private function splitDuplicates(array $dupes): array
+    {
+        $assign = Auth::can('leads.assign');
+        $visible = array_values(array_filter($dupes, fn ($d) => Auth::canSeeOwner($d['owner_id'] !== null ? (int) $d['owner_id'] : null, $assign)));
+        return [$visible, count($visible) < count($dupes)];
     }
 
     public function bulk(Request $request): Response

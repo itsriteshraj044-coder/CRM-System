@@ -94,8 +94,9 @@ $action = $isNew ? url('/leads') : url('/leads/' . $l['id']);
       if (!email && !phone) { box.classList.add('hidden'); return; }
       try {
         const res = await CRM.api(CRM.BASE + '/leads/duplicates?' + new URLSearchParams({ email, phone, except: '<?= (int) ($l['id'] ?? 0) ?>' }));
-        if (!res.count) { box.classList.add('hidden'); return; }
-        const div = box.querySelector('div'); div.textContent = 'Possible duplicate: ' + res.count + ' existing lead(s) share this email or phone. ';
+        if (!res.count && !res.exists) { box.classList.add('hidden'); return; }
+        const div = box.querySelector('div');
+        div.textContent = res.count ? 'Possible duplicate: ' + res.count + ' existing lead(s) share this email or phone. ' : (res.message || 'A matching lead already exists.');
         res.items.forEach((it, i) => { const a = document.createElement('a'); a.href = it.url; a.target = '_blank'; a.textContent = it.name; div.append(i ? ', ' : '', a); });
         box.classList.remove('hidden');
       } catch (e) {}

@@ -165,7 +165,12 @@ abstract class EntityController extends Controller
         $data = Validator::validate($request->all(), $rules, $labels);
         foreach ($this->fields() as $k => $f) {
             if (!empty($f['ref']) && array_key_exists($k, $data)) {
-                $data[$k] = TenantGuard::id($f['ref'], $data[$k], $k, $f['label']);
+                // Linked owned records (company, contact, ...) must be inside the user's data scope,
+                // so a link cannot be used to probe or attach records they may not see; an existing link may be kept.
+                $unchanged = $existing && (int) ($existing[$k] ?? 0) === (int) $data[$k];
+                $data[$k] = in_array($f['ref'], ['companies', 'contacts', 'customers', 'leads', 'deals'], true) && !$unchanged
+                    ? TenantGuard::visibleId($f['ref'], $data[$k], $k, $f['label'])
+                    : TenantGuard::id($f['ref'], $data[$k], $k, $f['label']);
             }
             if (($f['type'] ?? '') === 'checkbox') {
                 $data[$k] = $request->bool($k) ? 1 : 0;
@@ -184,12 +189,21 @@ abstract class EntityController extends Controller
         Auth::authorize($this->module . '.create');
         $data = $this->validated($request);
         $data['owner_id'] = $data['owner_id'] ?? Auth::id();
+        if ((int) $data['owner_id'] !== Auth::id() && $this->mustOwnNewRecords()) {
+            $data['owner_id'] = Auth::id(); // own-scope users cannot create records for someone else (same rule as the API)
+        }
         $data['created_by'] = Auth::id();
         $id = $this->modelClass::create($data);
         Activity::log($this->type, $id, 'created', $this->singular . ' created');
         Audit::log($this->type . '.created', $this->type, $id, $this->displayName($data));
         $this->afterCreate($id, $data);
         return $this->redirect('/' . $this->module . '/' . $id, $this->singular . ' created.');
+    }
+
+    /** Own-scope users without "<module>.assign" (where it exists) always own what they create. */
+    protected function mustOwnNewRecords(): bool
+    {
+        return !Auth::isOrgAdmin() && Auth::scope() === 'own' && !Auth::can($this->module . '.assign');
     }
 
     protected function findVisible(int $id): array

@@ -242,9 +242,15 @@ final class DealController extends Controller
                 $deal[$k] = $request->int($k);
             }
         }
-        if (!empty($deal['lead_id']) && ($lead = \App\Models\Lead::find($deal['lead_id']))) {
-            $deal['title'] = $lead['full_name'] . ' – Deal';
-            $deal['value'] = $lead['value'];
+        if (!empty($deal['lead_id'])) {
+            // Prefill only from a lead the user may see; any other id is silently ignored (no existence oracle).
+            $lead = \App\Models\Lead::find($deal['lead_id']);
+            if ($lead && Auth::canSeeOwner($lead['owner_id'] !== null ? (int) $lead['owner_id'] : null, Auth::can('leads.assign'))) {
+                $deal['title'] = $lead['full_name'] . ' – Deal';
+                $deal['value'] = $lead['value'];
+            } else {
+                unset($deal['lead_id']);
+            }
         }
         return $this->view('org/deals/form', ['title' => 'New deal'] + $this->formData($deal));
     }
