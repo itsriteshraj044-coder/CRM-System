@@ -66,8 +66,8 @@ $showPromo = isset($navFlat['meta']) && !\App\Core\DB::value('SELECT id FROM met
     </div>
   <?php else: ?>
     <div class="card <?= e($width) ?>">
-      <div class="card-head"><h3><span class="chip-icon"><?= icon(['recent_leads' => 'users-round', 'my_tasks' => 'check-square', 'upcoming_followups' => 'calendar-clock', 'top_performers' => 'trophy', 'campaign_leads' => 'megaphone'][$key] ?? 'list', 'sm') ?></span><?= e($label) ?></h3>
-        <?php $more = ['recent_leads' => '/leads', 'my_tasks' => '/tasks', 'upcoming_followups' => '/leads', 'top_performers' => '/reports'][$key] ?? null;
+      <div class="card-head"><h3><span class="chip-icon"><?= icon(['recent_leads' => 'users-round', 'my_tasks' => 'check-square', 'upcoming_followups' => 'calendar-clock', 'top_performers' => 'trophy', 'campaign_leads' => 'megaphone', 'my_targets' => 'target'][$key] ?? 'list', 'sm') ?></span><?= e($label) ?></h3>
+        <?php $more = ['recent_leads' => '/leads', 'my_tasks' => '/tasks', 'upcoming_followups' => '/leads', 'top_performers' => '/reports', 'my_targets' => '/targets'][$key] ?? null;
         if ($more): ?><a class="btn btn-sm" href="<?= e(url($more)) ?>">View all <?= icon('arrow-up-right', 'sm') ?></a><?php endif; ?></div>
       <div class="card-body" style="padding-top:4px;padding-bottom:4px">
         <?php if (!$w['rows']): ?><div class="empty small" style="padding:28px 10px">Nothing here yet.</div><?php else: ?>
@@ -88,6 +88,9 @@ $showPromo = isset($navFlat['meta']) && !\App\Core\DB::value('SELECT id FROM met
               <?= icon('calendar-clock', 'sm') ?>
               <div style="flex:1;min-width:0"><a href="<?= e(url('/leads/' . $r['id'])) ?>" style="color:var(--text);font-weight:550"><?= e($r['full_name']) ?></a><div class="xs subtle"><?= e($r['phone']) ?></div></div>
               <span class="xs nowrap"><?= e(fmt_datetime($r['next_follow_up_at'])) ?></span>
+            <?php elseif ($key === 'my_targets'): ?>
+              <div style="flex:1;min-width:0"><div class="flex between"><strong><?= e($r['label']) ?></strong><span class="small"><?= e($r['achieved']) ?> / <?= e($r['target']) ?></span></div><div class="progress mt-1"><span style="width:<?= min(100, (int) $r['pct']) ?>%"></span></div></div>
+              <?= badge($r['pct'] . '% · ' . $r['status'][0], $r['status'][1]) ?>
             <?php elseif ($key === 'top_performers'): $rate = $r['leads'] ? round(100 * $r['won'] / $r['leads']) : 0; ?>
               <span class="avatar sm"><?= e(initials($r['name'])) ?></span>
               <div style="flex:1;min-width:0"><div style="font-weight:550"><?= e($r['name']) ?></div><div class="progress mt-1"><span style="width:<?= (int) $rate ?>%"></span></div></div>

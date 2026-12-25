@@ -15,6 +15,9 @@ $privacy = in_array($cfg['type'], ['contact', 'customer'], true);
     </div>
   </div>
   <div class="page-actions">
+    <?php if (in_array($cfg['type'], ['customer', 'contact', 'company'], true)): ?>
+      <?= \App\Core\View::partial('partials/record_create_menu', ['link' => [$cfg['type'] . '_id' => (int) $record['id']]]) ?>
+    <?php endif; ?>
     <?php if (can($m . '.edit')): ?><a class="btn" href="<?= e(url('/' . $m . '/' . $record['id'] . '/edit')) ?>"><?= icon('pencil', 'sm') ?> Edit</a><?php endif; ?>
     <?php if ($privacy || can($m . '.delete')): ?>
     <div class="dropdown">

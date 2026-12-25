@@ -11,6 +11,7 @@ $canEdit = can('deals.edit');
     <p><?= e(money($deal['value'], $deal['currency'])) ?> · <?= (int) $deal['probability'] ?>% probability<?= $deal['expected_close_date'] ? ' · closes ' . e(fmt_date($deal['expected_close_date'] . ' 12:00:00')) : '' ?></p>
   </div>
   <div class="page-actions">
+    <?= \App\Core\View::partial('partials/record_create_menu', ['link' => array_filter(['deal_id' => (int) $deal['id'], 'customer_id' => $deal['customer_id'] ? (int) $deal['customer_id'] : null])]) ?>
     <?php if ($canEdit): ?>
       <?php if ($deal['status'] === 'open'): ?>
         <form method="post" action="<?= e(url('/deals/' . $deal['id'] . '/outcome')) ?>" class="inline-form"><?= csrf_field() ?><input type="hidden" name="outcome" value="won"><button class="btn btn-success"><?= icon('trophy', 'sm') ?> Won</button></form>

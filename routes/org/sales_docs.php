@@ -18,6 +18,7 @@ $router->group(['middleware' => ['module:sales_docs']], function ($router) {
         $router->post("/$seg/{id}/status", [$class, 'status']);
         $router->post("/$seg/{id}/send", [$class, 'send']);
     }
+    $router->post('/sales-docs/settings', [App\Controllers\Org\SalesDocSettingsController::class, 'save']);
     $router->post('/quotes/{id}/convert', [App\Controllers\Org\QuoteController::class, 'convert']);
     $router->post('/invoices/{id}/payments', [App\Controllers\Org\InvoiceController::class, 'recordPayment']);
     $router->post('/invoices/{id}/payments/{paymentId}/delete', [App\Controllers\Org\InvoiceController::class, 'deletePayment']);

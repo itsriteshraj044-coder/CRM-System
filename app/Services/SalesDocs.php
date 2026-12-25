@@ -103,6 +103,13 @@ final class SalesDocs
         return (string) Settings::org('sales_docs.' . $type . '_terms', '');
     }
 
+    /** Number prefix of the organization for $type (Settings → quotation & invoice settings), e.g. "INV-". */
+    public static function prefix(string $type): string
+    {
+        $p = (string) Settings::org('sales_docs.' . $type . '_prefix', '');
+        return preg_match('~^[A-Za-z0-9/-]{1,12}$~', $p) ? $p : self::PREFIX[$type];
+    }
+
     public static function paymentDays(): int
     {
         return max(0, min(365, (int) Settings::org('sales_docs.payment_days', 14)));
@@ -121,7 +128,7 @@ final class SalesDocs
             $n = (int) DB::value('SELECT last_number FROM sales_document_sequences WHERE organization_id = ? AND type = ? FOR UPDATE', [$org, $type]);
             do {
                 $n++;
-                $number = self::PREFIX[$type] . str_pad((string) $n, 4, '0', STR_PAD_LEFT);
+                $number = self::prefix($type) . str_pad((string) $n, 4, '0', STR_PAD_LEFT);
             } while (DB::value('SELECT 1 FROM sales_documents WHERE organization_id = ? AND type = ? AND number = ?', [$org, $type, $number]));
             DB::query('UPDATE sales_document_sequences SET last_number = ?, updated_at = ? WHERE organization_id = ? AND type = ?', [$n, DB::now(), $org, $type]);
             return $number;

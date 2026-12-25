@@ -31,6 +31,7 @@ final class DashboardWidgets
         'my_tasks'           => ['My open tasks', 'w-6', 'tasks'],
         'upcoming_followups' => ['Upcoming follow-ups', 'w-6', 'leads'],
         'campaign_leads'     => ['Leads by Meta campaign', 'w-6', 'leads'],
+        'my_targets'         => ['My targets this month', 'w-6', 'targets'],
     ];
 
     public const DEFAULT = ['kpi_total_leads', 'kpi_new_today', 'kpi_conversion', 'kpi_pipeline_value', 'leads_trend', 'leads_by_source', 'leads_by_status', 'meta_platform_split', 'my_tasks', 'recent_leads'];
@@ -43,7 +44,7 @@ final class DashboardWidgets
             if ($module && !Modules::enabled($module)) {
                 continue;
             }
-            $perm = ['leads' => 'leads.view', 'deals' => 'deals.view', 'tasks' => 'tasks.view'][$module] ?? null;
+            $perm = ['leads' => 'leads.view', 'deals' => 'deals.view', 'tasks' => 'tasks.view', 'targets' => 'targets.view'][$module] ?? null;
             if ($perm && !Auth::can($perm)) {
                 continue;
             }
@@ -141,6 +142,19 @@ final class DashboardWidgets
                 $pid = DB::value('SELECT id FROM pipelines WHERE organization_id = ? ORDER BY is_default DESC, sort_order LIMIT 1', [$org]);
                 $rows = $pid ? DB::select("SELECT st.name n, st.color col, COALESCE(SUM(d.value),0) v, COUNT(d.id) c FROM pipeline_stages st LEFT JOIN deals d ON d.stage_id = st.id AND d.deleted_at IS NULL AND d.status = 'open'$ds WHERE st.organization_id = ? AND st.pipeline_id = ? AND st.is_lost = 0 GROUP BY st.id, st.name, st.color, st.sort_order ORDER BY st.sort_order", [...$dp, $org, $pid]) : [];
                 return ['chart' => ['type' => 'bar', 'labels' => array_column($rows, 'n'), 'datasets' => [['label' => 'Value', 'data' => array_map('floatval', array_column($rows, 'v')), 'colors' => array_column($rows, 'col')]]], 'empty' => !$rows];
+            case 'my_targets':
+                $period = SalesTargets::period();
+                $row = SalesTargets::board($period, [(int) Auth::id()])['rows'][0] ?? null;
+                $rows = [];
+                foreach (SalesTargets::METRICS as $m => [$mLabel]) {
+                    $x = $row['metrics'][$m] ?? null;
+                    if (!$x || $x['target'] === null || (float) $x['target'] <= 0) {
+                        continue;
+                    }
+                    $rows[] = ['label' => $mLabel, 'pct' => (int) round((float) $x['pct']), 'status' => SalesTargets::STATUSES[$x['status']] ?? ['', '#8f948c'],
+                        'achieved' => SalesTargets::format($m, $x['achieved']), 'target' => SalesTargets::format($m, $x['target'])];
+                }
+                return ['rows' => $rows];
             case 'top_performers':
                 $rows = DB::select("SELECT u.id, u.name, COUNT(l.id) leads, SUM(COALESCE(s.is_won,0)) won FROM leads l JOIN users u ON u.id = l.owner_id LEFT JOIN lead_statuses s ON s.id = l.status_id WHERE l.organization_id = ? AND l.deleted_at IS NULL AND l.created_at BETWEEN ? AND ?$ls GROUP BY u.id, u.name ORDER BY won DESC, leads DESC LIMIT 6", [$org, $from, $to, ...$lp]);
                 return ['rows' => $rows];

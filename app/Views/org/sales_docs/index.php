@@ -12,6 +12,7 @@ if (!isset($tabs[$current])) {
 <div class="page-head">
   <div><h1><?= e($label) ?>s</h1><p><?= $isInvoice ? 'Bill clients, record payments and keep track of what is outstanding.' : 'Send quotations, get them accepted online and turn them into invoices.' ?></p></div>
   <div class="page-actions">
+    <?php if (can('settings.manage')): ?><button class="icon-btn" data-modal-open="sd-settings" title="Quotation & invoice settings" aria-label="Quotation & invoice settings"><?= icon('settings-2') ?></button><?php endif; ?>
     <?php if (can($seg . '.create')): ?><a class="btn btn-primary" href="<?= e(url('/' . $seg . '/create')) ?>"><?= icon('plus', 'sm') ?> New <?= e(strtolower($label)) ?></a><?php endif; ?>
   </div>
 </div>
@@ -78,3 +79,24 @@ if (!isset($tabs[$current])) {
   <?php endif; ?>
   <?= \App\Core\View::partial('partials/pagination', ['p' => $p]) ?>
 </div>
+
+<?php if (can('settings.manage')): ?>
+<div class="modal-backdrop" id="sd-settings">
+  <div class="modal">
+    <form method="post" action="<?= e(url('/sales-docs/settings')) ?>">
+      <?= csrf_field() ?>
+      <div class="modal-head"><h2>Quotation &amp; invoice settings</h2><button type="button" class="icon-btn" data-modal-close aria-label="Close"><?= icon('x') ?></button></div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="field"><label for="sd-qp">Quotation number prefix</label><input id="sd-qp" name="quote_prefix" value="<?= e(SalesDocs::prefix('quote')) ?>" maxlength="12" required></div>
+          <div class="field"><label for="sd-ip">Invoice number prefix</label><input id="sd-ip" name="invoice_prefix" value="<?= e(SalesDocs::prefix('invoice')) ?>" maxlength="12" required></div>
+          <div class="field"><label for="sd-pd">Payment due after (days)</label><input id="sd-pd" type="number" min="0" max="365" name="payment_days" value="<?= (int) SalesDocs::paymentDays() ?>" required></div>
+        </div>
+        <div class="field"><label for="sd-qt">Default quotation terms</label><textarea id="sd-qt" name="quote_terms" rows="3"><?= e(SalesDocs::defaultTerms('quote')) ?></textarea></div>
+        <div class="field"><label for="sd-it">Default invoice terms</label><textarea id="sd-it" name="invoice_terms" rows="3"><?= e(SalesDocs::defaultTerms('invoice')) ?></textarea></div>
+      </div>
+      <div class="modal-foot"><button type="button" class="btn btn-ghost" data-modal-close>Cancel</button><button class="btn btn-primary">Save settings</button></div>
+    </form>
+  </div>
+</div>
+<?php endif; ?>
