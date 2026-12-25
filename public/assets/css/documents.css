@@ -1,0 +1,98 @@
+/* =====================================================================
+   Documents & E-Signature: list, editor, rendered document, signature
+   certificate, public signing page and A4 print. Uses app.css tokens.
+   ===================================================================== */
+
+.tabs .doc-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: color-mix(in srgb, currentColor 10%, transparent); }
+
+/* ---------- starter templates (empty states) ---------- */
+.doc-starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin-top: 18px; text-align: left; }
+.doc-starter { display: flex; flex-direction: column; gap: 8px; padding: 18px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.doc-starter h4 { font-size: 15px; font-weight: 700; }
+.doc-starter p { color: var(--text-2); font-size: 12.5px; flex: 1; }
+.doc-starter form, .doc-starter .btn { align-self: flex-start; }
+
+/* ---------- editor ---------- */
+.doc-editor { width: 100%; min-height: 420px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; resize: vertical; }
+.doc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.doc-chip { border: 1px dashed var(--border-strong); background: var(--surface-2); color: var(--text-2); border-radius: 999px; padding: 3px 10px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; cursor: pointer; }
+.doc-chip:hover { color: var(--text); border-style: solid; }
+.doc-help { font-size: 12.5px; color: var(--text-2); }
+.doc-help code { font-size: 12px; background: var(--surface-2); padding: 1px 5px; border-radius: 6px; }
+
+/* ---------- rendered document ---------- */
+.doc-paper { background: var(--surface); color: var(--text); border-radius: var(--radius); padding: 44px 52px 40px; box-shadow: var(--shadow-sm); font-size: 14px; line-height: 1.65; }
+.doc-paper-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; padding-bottom: 22px; margin-bottom: 26px; border-bottom: 1px solid var(--border); }
+.doc-brand img { max-height: 48px; max-width: 200px; object-fit: contain; display: block; margin-bottom: 8px; }
+.doc-mark { width: 44px; height: 44px; border-radius: 14px; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; font-weight: 700; margin-bottom: 8px; }
+.doc-org { font-weight: 700; }
+.doc-ref { text-align: right; font-size: 12.5px; color: var(--text-2); }
+.doc-ref .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.doc-body { word-break: break-word; }
+.doc-body h2 { font-size: 24px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 16px; }
+.doc-body h3 { font-size: 17px; font-weight: 700; margin: 26px 0 8px; }
+.doc-body h4 { font-size: 15px; font-weight: 700; margin: 20px 0 6px; }
+.doc-body p { margin: 0 0 12px; }
+.doc-body ul, .doc-body ol { margin: 0 0 12px; padding-left: 24px; }
+.doc-body li { margin: 3px 0; }
+.doc-body hr { border: 0; border-top: 1px solid var(--border); margin: 22px 0; }
+.doc-ph { background: color-mix(in srgb, var(--warning) 18%, transparent); color: var(--text); border-radius: 6px; padding: 0 4px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; }
+.doc-preview-note { margin-bottom: 14px; }
+
+/* ---------- signature + certificate ---------- */
+.doc-signed { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 24px; align-items: start; }
+.doc-sig-box { border-bottom: 1.5px solid var(--text); padding-bottom: 6px; min-height: 84px; display: flex; align-items: flex-end; }
+.doc-sig-box img { max-height: 90px; max-width: 100%; display: block; }
+.doc-sig-typed { font-family: "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive; font-size: 34px; line-height: 1.1; color: var(--text); }
+.doc-sig-label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); font-weight: 700; margin-top: 8px; }
+.doc-cert { border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; background: var(--surface-2); font-size: 12.5px; }
+.doc-cert h4 { font-size: 13px; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.doc-cert dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.doc-cert dt { color: var(--text-3); }
+.doc-cert dd { margin: 0; word-break: break-word; }
+.doc-hash { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; word-break: break-all; }
+
+/* ---------- public signing page ---------- */
+.doc-public { max-width: 900px; margin: 0 auto; padding: 28px 16px 48px; }
+.doc-public-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.doc-sign-card { margin-top: 18px; }
+.doc-sign-card h2 { font-size: 20px; margin-bottom: 4px; }
+.sig-modes { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-2); margin: 6px 0 10px; }
+.sig-modes button { border: 0; background: none; color: var(--text-2); padding: 6px 14px; border-radius: 999px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.sig-modes button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+.sig-pad-wrap { position: relative; border: 1.5px dashed var(--border-strong); border-radius: 14px; background: #fff; touch-action: none; }
+.sig-pad-wrap canvas { display: block; width: 100%; height: 180px; cursor: crosshair; border-radius: 14px; touch-action: none; }
+.sig-pad-hint { position: absolute; left: 16px; bottom: 12px; font-size: 12px; color: #8a8f87; pointer-events: none; }
+.sig-pad-clear { position: absolute; right: 10px; top: 10px; }
+.sig-typed-preview { border: 1.5px dashed var(--border-strong); border-radius: 14px; background: #fff; color: #111; min-height: 110px; display: flex; align-items: center; padding: 16px 20px; font-family: "Brush Script MT", "Segoe Script", "Snell Roundhand", cursive; font-size: 40px; overflow: hidden; white-space: nowrap; }
+.sig-agree { display: flex; gap: 10px; align-items: flex-start; margin: 14px 0; font-size: 13.5px; }
+.sig-agree input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+.doc-decline summary { cursor: pointer; font-weight: 600; color: var(--text-2); font-size: 13px; width: max-content; margin-top: 14px; }
+.doc-decline form { margin-top: 10px; }
+.doc-powered { margin-top: 18px; }
+[hidden] { display: none !important; }
+
+@media (max-width: 720px) {
+  .doc-paper { padding: 24px 18px; border-radius: var(--radius-md); }
+  .doc-ref { text-align: left; }
+  .doc-signed { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- print: clean A4 document, no app chrome ---------- */
+@media print {
+  @page { size: A4; margin: 16mm 16mm 18mm; }
+  html, body { background: #fff !important; color: #111 !important; }
+  .sidebar, .topbar, .impersonation-bar, .page-head, .alert, .doc-aside, .doc-no-print, .doc-public-bar, .doc-sign-card, .doc-powered, .modal-backdrop, .doc-preview-note { display: none !important; }
+  .app, .main { display: block !important; margin: 0 !important; }
+  .content, .doc-public { padding: 0 !important; margin: 0 !important; max-width: none !important; }
+  .doc-layout { display: block !important; }
+  .doc-paper { padding: 0 !important; border-radius: 0 !important; box-shadow: none !important; background: #fff !important; color: #111 !important; font-size: 11pt; }
+  .doc-paper * { color: #111 !important; }
+  .doc-cert { background: none !important; border-color: #bbb !important; }
+  .doc-cert dt, .doc-ref, .doc-sig-label { color: #555 !important; }
+  .doc-ph { background: none !important; border: 1px dashed #999; }
+  .doc-mark { background: #111 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .doc-paper .badge { background: none !important; border: 1px solid #999; }
+  .doc-signed, .doc-cert, .doc-body li { page-break-inside: avoid; break-inside: avoid; }
+  .doc-body h2, .doc-body h3, .doc-body h4 { page-break-after: avoid; break-after: avoid; }
+}
