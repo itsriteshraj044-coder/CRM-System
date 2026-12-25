@@ -44,6 +44,16 @@ lftp_run() {
     lftp -f "$WORK/cmd.lftp"
 }
 
+if [ "$PROTO" = "ftps" ] && command -v openssl >/dev/null; then
+    # Diagnostics only: which certificate the FTP server presents (to decide on strict verification later).
+    cert=$(echo | timeout 15 openssl s_client -starttls ftp -connect "$FTP_HOST:21" -servername "$FTP_HOST" 2>/dev/null | openssl x509 -noout -subject -issuer -ext subjectAltName 2>/dev/null || true)
+    if [ -n "$cert" ]; then echo "== FTP TLS certificate =="; echo "$cert" | sed 's/^/  /'; fi
+    if echo | timeout 15 openssl s_client -starttls ftp -connect "$FTP_HOST:21" -verify_return_error 2>/dev/null | grep -q "Verify return code: 0"; then
+        echo "  certificate chain: trusted"
+    else
+        echo "  certificate chain: NOT trusted by the system CA store"
+    fi
+fi
 echo "== Target folder (<FTP login>/${DIR:-.}) =="
 if ! echo "cls -1a" | lftp_run > "$WORK/listing"; then
     echo "::error::FTP connection failed or the folder does not exist. Check FTP_SERVER / FTP_USERNAME / FTP_PASSWORD, FTP_SERVER_DIR (path from the FTP login to public_html, e.g. domains/<domain>/public_html/), or set FTP_PROTOCOL=ftp on a TLS error."

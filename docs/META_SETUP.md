@@ -64,3 +64,12 @@ The user token is exchanged for a ~60-day long-lived token; Page tokens obtained
 but are invalidated by password changes, permission removal or app removal. The CRM runs `debug_token`
 daily, warns admins 7 days before expiry, and flags pages on error code 190 so admins can reconnect.
 All tokens are AES-256-GCM encrypted with `APP_KEY` and never logged or shown.
+
+## WhatsApp inbound messages (Unified Inbox)
+1. In the same Meta app, add the **WhatsApp** product and connect the business phone number.
+2. *WhatsApp → Configuration → Webhook*: callback URL `https://<your-domain>/webhooks/whatsapp`, verify token = the
+   platform's Meta webhook verify token (Super Admin → Meta settings). Subscribe to the **messages** field.
+3. In each organization, save the WhatsApp integration (phone number ID + access token) under *Integrations*. Incoming
+   messages are routed to the organization whose integration has that phone number ID; every request is checked against
+   `X-Hub-Signature-256` with the app secret.
+4. Customers can reply **STOP** to opt out of campaigns and **START** to opt back in.

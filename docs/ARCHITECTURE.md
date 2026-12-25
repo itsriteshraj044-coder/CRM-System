@@ -47,6 +47,33 @@ organization by `organization_modules`. Permissions of a disabled module are aut
 return 403 and its menu items disappear. Per-org settings (`organization_settings`) drive branding,
 menu (hidden/labels/order), dashboard widgets, limits overrides, fallback owner, web-form key, etc.
 
+## Feature modules added after 1.0
+Each module is self-contained: its own migration, `routes/org/<module>.php` (inside the authenticated org group),
+optional `routes/public/<module>.php` (client-facing pages, CSRF on) and `routes/webhooks/<module>.php` (no session,
+no CSRF, every endpoint verifies its own signature), plus background work in `app/Jobs/*.php` (cron runs every class with a
+static `run(): array` each minute). New modules are switched on for existing plans that sell deals by a migration using
+`App\Services\ModuleRollout`, which also grants the new permissions to the built-in roles.
+
+| Module (feature key) | Paths | Tables (migration) |
+|---|---|---|
+| Quotes & Invoices (`sales_docs`) | `/quotes`, `/invoices`, public `/q/{token}` | `sales_documents`, `sales_document_items`, `payments`, `sales_document_sequences` (006) |
+| Helpdesk (`helpdesk`) | `/tickets` | `tickets`, `ticket_replies`, `ticket_counters` (007) |
+| Sales Targets (`targets`) | `/targets`, `/targets/me.json` | `sales_targets` (008) |
+| Campaigns & Templates (`campaigns`) | `/campaigns`, public `/u/{token}` (unsubscribe) | `message_templates`, `campaigns`, `campaign_recipients`, `marketing_unsubscribes` (010); sender job `app/Jobs/CampaignSender.php` |
+| Unified Inbox (`inbox`) | `/inbox`, webhook `/webhooks/whatsapp` | `inbox_threads`, `message_logs.thread_id` (011); sync job `app/Jobs/InboxSync.php` |
+| Documents & E-Sign (`documents`) | `/documents`, public `/sign/{token}` | `documents`, `document_templates`, `document_sequences` (012) |
+| Projects (`projects`) | `/projects` | `projects`, `project_members`, `project_milestones`, `project_tasks`, `project_time_logs` (013) |
+| Online Payments (`online_payments`) | `/payment-gateways`, public `/q/{token}/pay/*`, webhooks `/webhooks/razorpay/{key}`, `/webhooks/stripe/{key}` | `payment_gateways`, `payment_attempts` (014) |
+| Customer Portal (`portal`) | `/portal-settings`, public `/portal/{slug}` | `portal_login_tokens` (015) |
+
+Demo workspaces: `App\Services\DemoData` (industry profiles `real-estate`, `travel`) creates a NEW organization with
+sample data for every installed module — Super Admin → Dashboard / Organizations → *Create demo workspace*, or
+`php bin/console demo:create travel`.
+
+Database migrations are applied by the cron job, by the deploy hook (`/cron/run` with the `X-Cron-Key` header), and
+automatically when a super admin opens the dashboard — but only once the FTP upload is complete (`.deploy-manifest`
+hashes match), never against half-uploaded files.
+
 ## Database (45 tables)
 Platform: `super_admins, platform_settings, plans, industry_templates, organizations, organization_settings,
 organization_modules, subscriptions, invoices, permissions, migrations, rate_limits, cron_runs, password_resets`.
@@ -76,8 +103,8 @@ Key constraints: `UNIQUE(organization_id, meta_lead_id)` on leads (duplicate pre
 | 10 | Security tests, optimization, deployment | Done (98 automated tests); real-Meta App Review is an operator step |
 
 ## Known limitations
-* Payments are recorded manually by the super admin (invoice → mark paid); no Stripe/Razorpay checkout yet.
-* WhatsApp is outbound only (no inbound/delivery-status webhooks); calendar is a read-only ICS feed.
+* Platform subscriptions are recorded manually by the super admin; organizations can collect their own client invoices online via Razorpay/Stripe (Online Payments module).
+* Inbound WhatsApp arrives through `/webhooks/whatsapp` (Unified Inbox); the calendar is a read-only ICS feed.
 * `.xlsx` import/export uses the built-in `App\Services\Zip` (needs only zlib); no ZIP64/encrypted workbooks.
 * Self sign-up (`/register`) is off by default; the super admin enables it and picks the trial plan under Settings → General.
 * Lead conversion funnel counts leads at their current status (no status history table).
