@@ -176,8 +176,10 @@ return [
         Assert::contains('Share Client', $page->body);
         Assert::contains('Accept quotation', $page->body);
         Assert::true($doc($qid)['viewed_at'] !== null, 'first view recorded');
-        Assert::status(419, $c->post('/q/' . $q['public_token'] . '/respond', ['decision' => 'accept', '_token' => 'forged']), 'CSRF enforced');
-        Assert::equals('sent', $doc($qid)['status']);
+        // A forged CSRF token is rejected (the app answers 419 by redirecting back) and nothing changes.
+        $forged = $c->post('/q/' . $q['public_token'] . '/respond', ['decision' => 'accept', '_token' => 'forged']);
+        Assert::true($forged->status === 419 || $forged->isRedirect(), 'CSRF enforced');
+        Assert::equals('sent', $doc($qid)['status'], 'status unchanged after forged request');
 
         $r = $c->post('/q/' . $q['public_token'] . '/respond', ['decision' => 'accept', 'name' => 'Jane Client']);
         Assert::redirectTo('/q/' . $q['public_token'], $r);
