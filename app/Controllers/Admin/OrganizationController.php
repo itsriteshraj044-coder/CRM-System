@@ -114,7 +114,9 @@ final class OrganizationController extends AdminController
     public function createDemo(Request $request): Response
     {
         @set_time_limit(120);
-        $res = \App\Services\DemoData::createWorkspace();
+        $industry = (string) $request->input('industry', 'real-estate');
+        $industry = isset(\App\Services\DemoData::PROFILES[$industry]) ? $industry : 'real-estate';
+        $res = \App\Services\DemoData::createWorkspace(null, $industry);
         $n = $res['counts'];
         Audit::log('organization.demo_created', 'organization', $res['organization_id'], 'Created demo workspace', [], $res['organization_id']);
         return $this->redirect('/admin/organizations/' . $res['organization_id'], sprintf(

@@ -2,7 +2,18 @@
 <div class="page-head">
   <div><h1>Organizations</h1><p>Client workspaces hosted on the platform. Each one has fully isolated data.</p></div>
   <div class="page-actions">
-    <form method="post" action="<?= e(url('/admin/organizations/demo')) ?>" class="inline-form" data-confirm="Create a new demo organization filled with sample leads, deals, contacts and tasks?" data-confirm-style="primary"><?= csrf_field() ?><button class="btn btn-lime"><?= icon('sparkles', 'sm') ?> Create demo workspace</button></form>
+    <div class="dropdown">
+      <button class="btn btn-lime" data-dropdown><?= icon('sparkles', 'sm') ?> Create demo workspace</button>
+      <div class="dropdown-menu">
+        <div class="head">A new organization filled with sample data</div>
+        <?php foreach (\App\Services\DemoData::PROFILES as $key => $profile): ?>
+          <form method="post" action="<?= e(url('/admin/organizations/demo')) ?>" data-confirm="Create the <?= e($profile['label']) ?> demo organization with sample leads, deals, quotes, tickets and more?" data-confirm-style="primary">
+            <?= csrf_field() ?><input type="hidden" name="industry" value="<?= e($key) ?>">
+            <button type="submit"><?= icon($key === 'travel' ? 'plane' : 'building-2', 'sm') ?> <?= e($profile['label']) ?> demo</button>
+          </form>
+        <?php endforeach; ?>
+      </div>
+    </div>
     <a class="btn btn-primary" href="<?= e(url('/admin/organizations/create')) ?>"><?= icon('plus', 'sm') ?> New organization</a>
   </div>
 </div>

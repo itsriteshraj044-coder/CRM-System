@@ -24,4 +24,19 @@ return [
         }
         Assert::contains('Growing', $c->get('/dashboard')->body, 'new dashboard renders');
     },
+    'tours & travel demo uses travel products, prices and trip details' => function (TestClient $c, array $fx) {
+        $c->loginAdmin($fx['admin_id']);
+        Assert::true($c->post('/admin/organizations/demo', ['industry' => 'travel'])->isRedirect());
+        $org = (int) DB::value('SELECT MAX(id) FROM organizations');
+        Assert::contains('Wanderlust', (string) DB::value('SELECT name FROM organizations WHERE id = ?', [$org]));
+        Assert::true((int) DB::value("SELECT COUNT(*) FROM products WHERE organization_id = ? AND name = 'International Holiday Package' AND price > 0", [$org]) === 1, 'priced travel packages');
+        Assert::true((int) DB::value("SELECT COUNT(*) FROM leads WHERE organization_id = ? AND JSON_EXTRACT(custom, '$.destination') IS NOT NULL", [$org]) > 50, 'trip details on leads');
+        Assert::true((int) DB::value('SELECT COUNT(*) FROM leads WHERE organization_id = ? AND value > 0', [$org]) > 50, 'lead values');
+        $owner = (int) DB::value('SELECT owner_user_id FROM organizations WHERE id = ?', [$org]);
+        $c->loginAs($owner);
+        $lead = (int) DB::value('SELECT id FROM leads WHERE organization_id = ? ORDER BY id LIMIT 1', [$org]);
+        foreach (['/dashboard', '/leads', '/leads/' . $lead, '/quotes', '/tickets'] as $u) {
+            Assert::status(200, $c->get($u), $u);
+        }
+    },
 ];

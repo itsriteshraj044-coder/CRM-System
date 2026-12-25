@@ -57,14 +57,14 @@ try {
             echo "Super admin $email saved.\n";
             break;
         case 'demo:create':
-            $res = App\Services\DemoData::createWorkspace($argv[2] ?? null);
+            $res = App\Services\DemoData::createWorkspace($argv[3] ?? null, $argv[2] ?? 'real-estate');
             echo "Demo organization #{$res['organization_id']} created.\n  Sign in: {$res['admin_email']} / {$res['password']}\n  ", json_encode($res['counts']), "\n";
             break;
         case 'cron':
             require BASE_PATH . '/cron/cron.php';
             break;
         default:
-            echo "Commands: key:generate | migrate | seed | status | admin:create <email> <name> | demo:create [name] | cron\n";
+            echo "Commands: key:generate | migrate | seed | status | admin:create <email> <name> | demo:create [real-estate|travel] [name] | cron\n";
     }
 } catch (Throwable $e) {
     fwrite(STDERR, 'Error: ' . $e->getMessage() . "\n");
