@@ -92,7 +92,7 @@ final class IntegrationController extends Controller
         try {
             switch ($provider) {
                 case 'smtp':
-                    (new SmtpClient((string) $c['host'], (int) $c['port'], (string) $c['encryption'], (string) ($c['username'] ?? ''), (string) ($c['password'] ?? '')))->test();
+                    (new SmtpClient((string) $c['host'], (int) $c['port'], (string) $c['encryption'], (string) ($c['username'] ?? ''), (string) ($c['password'] ?? ''), 20, true))->test();
                     if (!$int['is_active']) {
                         return $this->result($request, $provider, true, 'Connected and authenticated. Activate the integration to send emails through it.');
                     }
@@ -198,7 +198,7 @@ final class IntegrationController extends Controller
         switch ($provider) {
             case 'smtp':
                 $v = Validator::validate($in, [
-                    'host' => 'required|max:190|regex:/^[A-Za-z0-9.-]+$/', 'port' => 'required|integer|minval:1|maxval:65535', 'encryption' => 'required|in:tls,ssl,none',
+                    'host' => 'required|max:190|regex:/^[A-Za-z0-9.-]+$/', 'port' => 'required|integer|in:' . implode(',', SmtpClient::PUBLIC_PORTS), 'encryption' => 'required|in:tls,ssl,none',
                     'username' => 'nullable|max:190', 'from_email' => 'required|email', 'from_name' => 'required|max:120',
                 ], ['from_email' => 'From email', 'from_name' => 'From name']);
                 return ['host' => $v['host'], 'port' => (int) $v['port'], 'encryption' => $v['encryption'], 'username' => (string) ($v['username'] ?? ''),

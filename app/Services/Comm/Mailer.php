@@ -51,7 +51,7 @@ final class Mailer
                 }
                 $mid = null;
             } else {
-                $client = new SmtpClient($cfg['host'], (int) $cfg['port'], $cfg['encryption'], $cfg['username'], $cfg['password']);
+                $client = new SmtpClient($cfg['host'], (int) $cfg['port'], $cfg['encryption'], $cfg['username'], $cfg['password'], 20, !empty($cfg['tenant']));
                 $mid = $client->send($cfg['from_email'], $cfg['from_name'], $to, $subject, $wrapped, null, $opts['reply_to'] ?? null);
             }
             return self::finish($logId, true, null, $mid);
@@ -80,7 +80,7 @@ final class Mailer
             if ($row) {
                 $c = Crypto::decryptArray($row['config']);
                 if (!empty($c['host'])) {
-                    return $c + ['driver' => 'smtp', 'encryption' => 'tls', 'port' => 587, 'username' => '', 'password' => ''];
+                    return ['tenant' => true] + $c + ['driver' => 'smtp', 'encryption' => 'tls', 'port' => 587, 'username' => '', 'password' => ''];
                 }
             }
         }

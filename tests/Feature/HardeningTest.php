@@ -78,4 +78,14 @@ return [
             @unlink($manifest);
         }
     },
+    'tenant SMTP settings cannot target internal hosts or non-mail ports' => function (TestClient $c, array $fx) {
+        $c->loginAs($fx['adminA']);
+        $base = ['encryption' => 'tls', 'username' => 'u', 'password' => 'p', 'from_email' => 'crm@a.test', 'from_name' => 'A'];
+        $c->post('/integrations/smtp', ['host' => '127.0.0.1', 'port' => '6379'] + $base);
+        Assert::true(!DB::value("SELECT id FROM integrations WHERE organization_id = ? AND provider = 'smtp'", [$fx['orgA']]), 'non-SMTP port rejected');
+        $c->post('/integrations/smtp', ['host' => '127.0.0.1', 'port' => '587'] + $base);
+        $r = $c->ajax('POST', '/integrations/smtp/test');
+        Assert::contains('public mail server', $r->body, 'loopback SMTP host refused before connecting');
+        Assert::true(!App\Core\Http::isPublicIp('10.1.2.3') && App\Core\Http::isPublicIp('8.8.8.8'));
+    },
 ];

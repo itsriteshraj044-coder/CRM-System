@@ -20,7 +20,33 @@ final class SmtpClient
         private string $username,
         private string $password,
         private int $timeout = 20,
+        private bool $publicOnly = false, // tenant-supplied servers: only public IPs and standard SMTP ports
     ) {
+    }
+
+    /** Ports a tenant-configured SMTP server may use. */
+    public const PUBLIC_PORTS = [25, 465, 587, 2525];
+
+    /**
+     * Resolves a tenant-supplied SMTP host and refuses private / internal targets, so the "Test connection"
+     * button cannot be used to scan the hosting server's internal network. Returns the IP to connect to.
+     */
+    public static function publicAddress(string $host, int $port): string
+    {
+        if (!in_array($port, self::PUBLIC_PORTS, true)) {
+            throw new \RuntimeException('SMTP port must be one of ' . implode(', ', self::PUBLIC_PORTS) . '.');
+        }
+        $host = strtolower(trim($host));
+        $ips = filter_var($host, FILTER_VALIDATE_IP) ? [$host] : (gethostbynamel($host) ?: []);
+        if (!$ips) {
+            throw new \RuntimeException("SMTP host $host does not resolve.");
+        }
+        foreach ($ips as $ip) {
+            if (!\App\Core\Http::isPublicIp($ip)) {
+                throw new \RuntimeException('SMTP host must be a public mail server.');
+            }
+        }
+        return $ips[0];
     }
 
     /** @throws \RuntimeException on any SMTP failure */
@@ -73,8 +99,17 @@ final class SmtpClient
 
     private function connect(): void
     {
-        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $this->host . ':' . $this->port;
-        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true]]);
+        $target = $this->host;
+        if ($this->publicOnly) {
+            if ($this->encryption === 'none' && $this->username !== '') {
+                throw new \RuntimeException('Refusing to send SMTP credentials without encryption. Choose TLS or SSL.');
+            }
+            // Connect to the checked IP (no second DNS lookup) while TLS still verifies the real host name.
+            $target = self::publicAddress($this->host, $this->port);
+            $target = str_contains($target, ':') ? '[' . $target . ']' : $target;
+        }
+        $remote = ($this->encryption === 'ssl' ? 'ssl://' : 'tcp://') . $target . ':' . $this->port;
+        $ctx = stream_context_create(['ssl' => ['verify_peer' => true, 'verify_peer_name' => true, 'peer_name' => $this->host, 'SNI_enabled' => true]]);
         $errno = 0;
         $errstr = '';
         $this->socket = @stream_socket_client($remote, $errno, $errstr, $this->timeout, STREAM_CLIENT_CONNECT, $ctx);
