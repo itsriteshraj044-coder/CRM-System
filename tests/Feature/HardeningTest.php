@@ -91,7 +91,7 @@ return [
     'related lists on a contact respect the viewer data scope' => function (TestClient $c, array $fx) {
         $org = $fx['orgA'];
         $pipe = (int) DB::value('SELECT id FROM pipelines WHERE organization_id = ? ORDER BY id LIMIT 1', [$org]);
-        $stage = (int) DB::value('SELECT id FROM pipeline_stages WHERE pipeline_id = ? ORDER BY position LIMIT 1', [$pipe]);
+        $stage = (int) DB::value('SELECT id FROM pipeline_stages WHERE pipeline_id = ? ORDER BY sort_order LIMIT 1', [$pipe]);
         $contact = DB::insert('contacts', ['organization_id' => $org, 'first_name' => 'Shared', 'last_name' => 'Contact', 'owner_id' => $fx['salesA'], 'created_at' => DB::now(), 'updated_at' => DB::now()]);
         foreach ([[$fx['salesA'], 'Mine Visible Deal'], [$fx['salesA2'], 'Hidden Colleague Deal']] as [$owner, $title]) {
             DB::insert('deals', ['organization_id' => $org, 'pipeline_id' => $pipe, 'stage_id' => $stage, 'title' => $title, 'owner_id' => $owner, 'contact_id' => $contact, 'created_at' => DB::now(), 'updated_at' => DB::now()]);
