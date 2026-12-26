@@ -59,7 +59,7 @@ After this, every push to `main` goes live automatically. Check progress on the 
 Applied migrations appear under *Super Admin → System Status* (cron runs, task `migrate`).
 
 ## Troubleshooting
-- **`FTP connection failed`:** check the host, username and password. On a TLS error, set `FTP_PROTOCOL=ftp`.
+- **`FTP connection failed`:** check the host, username and password. On a TLS error, first check the FTP host; `FTP_TLS_VERIFY=off` (repository variable) disables certificate checks as a last resort. Avoid `FTP_PROTOCOL=ftp`: it sends the password in clear text.
 - **Site shows the wrong folder or a 404 after deploy:** `FTP_SERVER_DIR` must point at the site's
   `public_html`.
 - **Migration failed:** the workflow fails and the error is logged in `storage/logs/` and in *System Status*.

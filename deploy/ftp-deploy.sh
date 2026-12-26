@@ -33,7 +33,14 @@ lftp_run() {
         echo "set xfer:use-temp-file yes"
         if [ "$PROTO" = "ftps" ]; then
             echo "set ftp:ssl-force true; set ftp:ssl-protect-data true; set ftp:ssl-protect-list true"
-            echo "set ssl:verify-certificate no"   # Hostinger's FTP certificate does not match the IP/hostname
+            # Hostinger presents a valid Let's Encrypt certificate for *.hstgr.io, which does not match the FTP host/IP
+            # we connect to: verify the certificate chain (blocks self-signed MITM certificates) but not the host name.
+            # Set the repository variable FTP_TLS_VERIFY=off only as an emergency fallback.
+            if [ "${FTP_TLS_VERIFY:-on}" = "off" ]; then
+                echo "set ssl:verify-certificate no"
+            else
+                echo "set ssl:verify-certificate yes; set ssl:check-hostname no"
+            fi
         else
             echo "set ftp:ssl-allow false"
         fi

@@ -28,3 +28,18 @@
   each recorded in `privacy_requests`.
 * Organization-wide data export for portability.
 * Retention: automatic cleanup of API logs (30 d), processed webhook payloads (90 d), read notifications (120 d).
+
+## Hardening added after 1.0
+- **Installer lock:** `/install` is refused when `.env` already has an `APP_KEY` or the target database already contains super admins.
+- **RBAC ceilings:** non-admins can only assign roles whose permissions and data scope do not exceed their own, cannot change the credentials/status of stronger users, and cannot move themselves between teams. Own-scope users always own the records they create.
+- **Data scope everywhere:** related lists, duplicate checks, API dedupe responses and deal prefills only show records the user may see (no existence leaks).
+- **API key scopes:** keys can be read-only or limited to specific modules (`leads:write`, …); legacy keys keep full access. Invalid keys are rate limited per IP.
+- **Super admin 2FA:** optional TOTP (RFC 6238, ±1 step, single use per step) with 10 hashed recovery codes; reset only via `php bin/console admin:2fa-reset <email>`.
+- **Sessions:** idle timeout plus an absolute lifetime (`SESSION_ABSOLUTE_HOURS`, default 12) for staff and super admins; customer-portal sessions are separate (12h) and never grant CRM access.
+- **Login:** per-account failure limit across IPs and constant-time checks for unknown emails.
+- **Content-Security-Policy** on every HTML response (controllers that set their own CSP, e.g. `/media`, keep it).
+- **Uploads:** branding accepts PNG/JPG/WebP/ICO only (no SVG); stored signatures are validated PNGs served only through access-checked routes.
+- **Exports:** CSV/XLSX cells (headers too) that could be read as formulas are neutralised.
+- **Outbound:** tenant SMTP servers must be public hosts on mail ports and never receive credentials without TLS; automation webhooks send an allow-listed payload.
+- **Webhooks:** Meta/WhatsApp (`X-Hub-Signature-256`), Razorpay (`X-Razorpay-Signature`), Stripe (`Stripe-Signature`, 5-min tolerance) and Twilio (`X-Twilio-Signature`) are verified on the raw request before anything is stored; per-org webhook keys are unguessable.
+- **Deploy:** FTPS with certificate-chain verification, atomic (temp-file + rename) uploads, and migrations that only run once the upload is complete (`.deploy-manifest`), serialized by a database lock. The cron key is sent in the `X-Cron-Key` header.
